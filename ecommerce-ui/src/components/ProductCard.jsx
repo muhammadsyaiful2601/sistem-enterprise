@@ -32,14 +32,14 @@ export default function ProductCard({ product }) {
     >
       {image && failedImage !== image ? (
         <img
-          className="h-48 w-full rounded-t-2xl object-cover"
+          className="product-card-image h-48 w-full rounded-t-2xl object-cover"
           src={image}
           alt={name}
           loading="lazy"
           onError={() => setFailedImage(image)}
         />
       ) : (
-        <div className="product-image-empty h-48 w-full rounded-t-2xl" role="img" aria-label="Gambar produk belum tersedia">
+        <div className="product-image-empty product-card-image h-48 w-full rounded-t-2xl" role="img" aria-label="Gambar produk belum tersedia">
           <ImageOff aria-hidden="true" size={30} strokeWidth={1.6} />
           <span>Gambar belum tersedia</span>
         </div>

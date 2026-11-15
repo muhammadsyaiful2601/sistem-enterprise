@@ -711,7 +711,6 @@ const FolderFlipCard = ({ image, title, description, cartItem, onContactClick })
     <div
       className="folder-flip-wrapper"
       onClick={(e) => e.stopPropagation()}
-      onPointerDown={(e) => e.stopPropagation()}
     >
       <div className="folder-flip-scale">
         <FlipCard
@@ -724,11 +723,11 @@ const FolderFlipCard = ({ image, title, description, cartItem, onContactClick })
               position: 'relative',
               background: '#1e463a',
             }}>
-              <div style={{ flex: 1, overflow: 'hidden' }}>
+              <div style={{ flex: 1, overflow: 'hidden', paddingTop: '8px' }}>
                 <img
                   src={broken || !image ? PLACEHOLDER_AVATAR : image}
                   alt={title}
-                  style={{ width: '100%', height: '100%', objectFit: 'cover' }}
+                  style={{ width: '100%', height: '100%', objectFit: 'cover', objectPosition: 'center top' }}
                   onError={() => setBroken(true)}
                   draggable={false}
                 />
@@ -738,7 +737,7 @@ const FolderFlipCard = ({ image, title, description, cartItem, onContactClick })
                 bottom: 0,
                 left: 0,
                 right: 0,
-                padding: '24px 16px 14px',
+                padding: '20px 16px 10px',
                 background: 'linear-gradient(to top, rgba(0,0,0,0.75) 0%, transparent 100%)',
                 color: '#fff',
               }}>
@@ -805,6 +804,7 @@ const FolderFlipCard = ({ image, title, description, cartItem, onContactClick })
                   onPointerDown={(e) => { e.stopPropagation(); }}
                   style={{
                     marginTop: 'auto',
+                    marginBottom: '8px',
                     padding: '6px 12px',
                     background: '#1e463a',
                     color: '#fff',

@@ -226,10 +226,11 @@ export default function CartPage({ userId }) {
               setFocusedItem(cartItem)
             }}
             onItemDrop={(item, index, inside, dropX, dropY) => {
-              if (!inside && dropX != null && dropY != null && trashRef.current && folderRef.current) {
-                const folderRect = folderRef.current.getBoundingClientRect()
-                const scaleX = folderRect.width / (folderRef.current.offsetWidth || 1)
-                const scaleY = folderRect.height / (folderRef.current.offsetHeight || 1)
+              const folderRoot = folderRef.current?.querySelector('.folder-root')
+              if (!inside && dropX != null && dropY != null && trashRef.current && folderRoot) {
+                const folderRect = folderRoot.getBoundingClientRect()
+                const scaleX = folderRect.width / (folderRoot.offsetWidth || 1)
+                const scaleY = folderRect.height / (folderRoot.offsetHeight || 1)
                 const viewportX = folderRect.left + dropX * scaleX
                 const viewportY = folderRect.top + dropY * scaleY
                 const rect = trashRef.current.getBoundingClientRect()
@@ -354,7 +355,7 @@ export default function CartPage({ userId }) {
         <div className="cart-detail-overlay" role="dialog" aria-modal="true" aria-label="Detail item keranjang">
           <div className="cart-detail-card">
             <button type="button" className="cart-detail-close" onClick={() => setFocusedItem(null)} aria-label="Tutup detail">✕</button>
-            <div className="cart-detail-image">
+            <div className="cart-detail-image" style={{ marginTop: '0.5rem' }}>
               {focusedItem.product?.image ? (
                 <img
                   src={focusedItem.product.image}
