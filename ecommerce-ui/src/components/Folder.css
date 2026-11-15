@@ -184,6 +184,7 @@
   z-index: 40;
   width: var(--folder-w);
   height: var(--folder-front-h);
+  pointer-events: none;
 }
 
 .folder-face {

@@ -227,6 +227,7 @@ export default function CartPage({ userId }) {
             }}
             onItemDrop={(item, index, inside, dropX, dropY) => {
               const folderRoot = folderRef.current?.querySelector('.folder-root')
+              folderRef.current.dataset.debugCallback = `${inside}:${dropX}:${dropY}:${Boolean(folderRoot)}`;
               if (!inside && dropX != null && dropY != null && trashRef.current && folderRoot) {
                 const folderRect = folderRoot.getBoundingClientRect()
                 const scaleX = folderRect.width / (folderRoot.offsetWidth || 1)
@@ -239,6 +240,7 @@ export default function CartPage({ userId }) {
                   viewportX <= rect.right &&
                   viewportY >= rect.top &&
                   viewportY <= rect.bottom
+                folderRef.current.dataset.debugTrash = `${viewportX}:${viewportY}:${rect.left}:${rect.top}:${rect.right}:${rect.bottom}:${overTrash}`;
                 if (overTrash) {
                   const cartItem = effectiveData.items[index]
                   requestDelete(cartItem)

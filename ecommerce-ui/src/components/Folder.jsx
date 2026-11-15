@@ -1709,6 +1709,7 @@ const Folder = ({
 
     const startDrag = drag => {
       const item = state.items[drag.index];
+      root.dataset.debugStart = `${drag.index}:${Boolean(item)}`;
       if (!item) return;
       drag.active = true;
       drag.grabX = item.x.value - drag.downX;
@@ -1724,6 +1725,7 @@ const Folder = ({
     const drop = (drag, cancelled) => {
       const s = settingsRef.current;
       const item = state.items[drag.index];
+      root.dataset.debugDrop = `${cancelled}:${drag.active}:${state.deskX}:${state.deskY}`;
       state.receiving = false;
       delete root.dataset.dragging;
       if (!item) return;
@@ -1765,6 +1767,7 @@ const Folder = ({
 
     const onMove = event => {
       const drag = state.drag;
+      root.dataset.debugMove = `${event.pointerId}:${drag?.id}:${Boolean(drag)}:${event.clientX}:${drag?.clientX}:${event.clientY}:${drag?.clientY}:${Boolean(drag?.active)}`;
       if (drag && event.pointerId === drag.id) {
         const [x, y] = toDesk(event.clientX, event.clientY);
         state.deskX = x;
@@ -1811,6 +1814,7 @@ const Folder = ({
     };
 
     const onDown = event => {
+      root.dataset.debugDown = `${event.pointerId}:${event.button}:${Boolean(event.target.closest?.('[data-folder-item]'))}:${state.items.length}:${settingsRef.current.count}`;
       if (event.button > 0) return;
       state.suppressClick = false;
       const target = event.target.closest?.('[data-folder-item]');
@@ -1844,6 +1848,7 @@ const Folder = ({
     };
 
     const onUp = event => {
+      root.dataset.debugUp = `${event.pointerId}:${state.drag?.id}:${Boolean(state.drag?.active)}`;
       state.pressed = false;
       const drag = state.drag;
       if (drag && event.pointerId === drag.id) {
@@ -1876,7 +1881,7 @@ const Folder = ({
 
     root.addEventListener('pointermove', onMove);
     root.addEventListener('pointerleave', onLeave);
-    root.addEventListener('pointerdown', onDown);
+    root.addEventListener('pointerdown', onDown, true);
     window.addEventListener('pointerup', onUp);
     window.addEventListener('pointercancel', onUp);
     document.addEventListener('pointerdown', onDocumentDown);
@@ -1942,7 +1947,7 @@ const Folder = ({
       cancelAnimationFrame(state.raf);
       root.removeEventListener('pointermove', onMove);
       root.removeEventListener('pointerleave', onLeave);
-      root.removeEventListener('pointerdown', onDown);
+      root.removeEventListener('pointerdown', onDown, true);
       window.removeEventListener('pointerup', onUp);
       window.removeEventListener('pointercancel', onUp);
       document.removeEventListener('pointerdown', onDocumentDown);
