@@ -5,6 +5,7 @@
 'use client';
 
 import { Children, isValidElement, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import FlipCard from './FlipCard';
 import './Folder.css';
 
 const TAU = Math.PI * 2;
@@ -690,10 +691,171 @@ const FolderImage = ({ src, alt, title, description }) => {
   );
 };
 
+const PLACEHOLDER_AVATAR = `data:image/svg+xml,${encodeURIComponent(
+  `<svg xmlns="http://www.w3.org/2000/svg" width="400" height="500" viewBox="0 0 400 500">
+    <rect width="400" height="500" fill="#e8e7e1"/>
+    <rect x="150" y="180" width="100" height="100" rx="12" fill="#c4c4b8" opacity="0.5"/>
+    <rect x="120" y="320" width="160" height="10" rx="5" fill="#c4c4b8" opacity="0.3"/>
+    <rect x="140" y="350" width="120" height="8" rx="4" fill="#c4c4b8" opacity="0.25"/>
+    <rect x="160" y="380" width="80" height="6" rx="3" fill="#c4c4b8" opacity="0.2"/>
+  </svg>`
+)}`;
+
+const FolderFlipCard = ({ image, title, description, cartItem, onContactClick }) => {
+  const [broken, setBroken] = useState(false);
+  const product = cartItem?.product;
+  const priceText = product ? `Rp ${Number(product.price).toLocaleString('id-ID')}` : 'Harga tidak tersedia';
+  const qtyText = cartItem ? `× ${cartItem.quantity}` : '';
+
+  return (
+    <div
+      className="folder-flip-wrapper"
+      onClick={(e) => e.stopPropagation()}
+      onPointerDown={(e) => e.stopPropagation()}
+    >
+      <div className="folder-flip-scale">
+        <FlipCard
+          front={
+            <div style={{
+              width: '100%',
+              height: '100%',
+              display: 'flex',
+              flexDirection: 'column',
+              position: 'relative',
+              background: '#1e463a',
+            }}>
+              <div style={{ flex: 1, overflow: 'hidden' }}>
+                <img
+                  src={broken || !image ? PLACEHOLDER_AVATAR : image}
+                  alt={title}
+                  style={{ width: '100%', height: '100%', objectFit: 'cover' }}
+                  onError={() => setBroken(true)}
+                  draggable={false}
+                />
+              </div>
+              <div style={{
+                position: 'absolute',
+                bottom: 0,
+                left: 0,
+                right: 0,
+                padding: '24px 16px 14px',
+                background: 'linear-gradient(to top, rgba(0,0,0,0.75) 0%, transparent 100%)',
+                color: '#fff',
+              }}>
+                <div style={{ fontSize: '14px', fontWeight: 700, lineHeight: 1.3, marginBottom: '2px' }}>
+                  {title}
+                </div>
+                <div style={{ fontSize: '12px', opacity: 0.85 }}>
+                  {priceText} {qtyText}
+                </div>
+              </div>
+            </div>
+          }
+          back={
+            <div style={{
+              width: '100%',
+              height: '100%',
+              display: 'flex',
+              flexDirection: 'column',
+              padding: '16px',
+              background: '#f7f6f1',
+              color: '#20231f',
+              fontSize: '11px',
+              overflow: 'hidden',
+            }}>
+              <div style={{ fontSize: '13px', fontWeight: 800, marginBottom: '8px', color: '#1e463a' }}>
+                {title}
+              </div>
+              <div style={{ marginBottom: '4px' }}>
+                <span style={{ fontWeight: 600, color: '#767b73' }}>Harga:</span>{' '}
+                {priceText}
+              </div>
+              <div style={{ marginBottom: '4px' }}>
+                <span style={{ fontWeight: 600, color: '#767b73' }}>Jumlah:</span>{' '}
+                {cartItem?.quantity ?? '-'}
+              </div>
+              <div style={{ marginBottom: '4px' }}>
+                <span style={{ fontWeight: 600, color: '#767b73' }}>SKU:</span>{' '}
+                {product?.id ?? '-'}
+              </div>
+              <div style={{ marginBottom: '4px' }}>
+                <span style={{ fontWeight: 600, color: '#767b73' }}>Stok:</span>{' '}
+                {product?.stock != null ? product.stock : '-'}
+              </div>
+              {product?.description && (
+                <div style={{
+                  marginTop: '6px',
+                  paddingTop: '6px',
+                  borderTop: '1px solid #e8e7e1',
+                  fontSize: '10px',
+                  lineHeight: 1.4,
+                  color: '#64748b',
+                  display: '-webkit-box',
+                  WebkitLineClamp: 4,
+                  WebkitBoxOrient: 'vertical',
+                  overflow: 'hidden',
+                }}>
+                  {product.description}
+                </div>
+              )}
+              {onContactClick && (
+                <button
+                  type="button"
+                  onClick={(e) => { e.stopPropagation(); onContactClick(); }}
+                  onPointerDown={(e) => { e.stopPropagation(); }}
+                  style={{
+                    marginTop: 'auto',
+                    padding: '6px 12px',
+                    background: '#1e463a',
+                    color: '#fff',
+                    border: 'none',
+                    borderRadius: '6px',
+                    fontSize: '11px',
+                    fontWeight: 700,
+                    cursor: 'pointer',
+                  }}
+                >
+                  Detail
+                </button>
+              )}
+            </div>
+          }
+          axis="y"
+          flipOnClick
+          draggable={false}
+          tilt
+          tiltMax={10}
+          glare
+          glareOpacity={0.15}
+          hoverScale={1.02}
+          perspective={900}
+          width={300}
+          height={380}
+          radius={12}
+          shadow
+          shadowOpacity={0.3}
+          ariaLabel={`Flip card: ${title}`}
+        />
+      </div>
+    </div>
+  );
+};
+
 const renderItem = item => {
   if (isValidElement(item)) return item;
   if (typeof item === 'string' || typeof item === 'number') return <DocumentCard title={String(item)} />;
   if (item && typeof item === 'object') {
+    if (item.cartItem) {
+      return (
+        <FolderFlipCard
+          image={item.image}
+          title={item.title}
+          description={item.description}
+          cartItem={item.cartItem}
+          onContactClick={item.onContactClick}
+        />
+      );
+    }
     if (item.image) {
       return <FolderImage src={item.image} alt={item.alt ?? item.title ?? ''} title={item.title} description={item.description} />;
     }

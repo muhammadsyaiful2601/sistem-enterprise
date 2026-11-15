@@ -11,7 +11,7 @@ export default function Navbar({ userId, onUserChange }) {
       <nav className="navbar-inner" aria-label="Navigasi utama">
         <NavLink className="brand" to="/" end>
           <span className="brand-mark" aria-hidden="true">T</span>
-          Toko Online
+          Toko Online Syaiful
         </NavLink>
         <div className="nav-actions">
           <NavLink className={({ isActive }) => `nav-link${isActive ? ' is-active' : ''}`} to="/" end>Jelajahi</NavLink>

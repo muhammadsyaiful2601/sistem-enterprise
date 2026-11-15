@@ -4,6 +4,7 @@ import logging
 
 from dotenv import load_dotenv
 from flask import Flask, jsonify
+from flask_cors import CORS
 
 from app.database import init_db
 from app.routes.review_routes import review_bp
@@ -14,6 +15,9 @@ def create_app():
     load_dotenv()
 
     app = Flask(__name__)
+
+    CORS(app)  # izinkan browser dari origin lain (misalnya frontend React) memanggil API ini
+
     app.logger.setLevel(logging.INFO)
 
     init_db()

@@ -353,3 +353,22 @@
   pointer-events: none;
   -webkit-user-drag: none;
 }
+
+/* FlipCard inside folder item */
+.folder-flip-wrapper {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  border-radius: inherit;
+}
+
+.folder-flip-scale {
+  width: 300px;
+  transform: scale(0.42);
+  transform-origin: top left;
+  pointer-events: auto;
+}
+
+.folder-flip-scale .flip-card {
+  pointer-events: auto;
+}

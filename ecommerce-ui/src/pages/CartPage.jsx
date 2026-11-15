@@ -179,6 +179,9 @@ export default function CartPage({ userId }) {
         ? `${formatRupiah(product.price)} × ${item.quantity}`
         : 'Harga tidak tersedia',
       cartItem: item,
+      onContactClick: () => {
+        setFocusedItem(item)
+      },
     }
   })
 
@@ -246,6 +249,7 @@ export default function CartPage({ userId }) {
             peek
             bounce={0.4}
             speed={1}
+            closeOnOutsideClick={false}
           />
           <div
             ref={trashRef}

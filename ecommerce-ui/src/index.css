@@ -863,9 +863,36 @@ textarea:focus-visible {
 
   .cart-items-table {
     overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
   }
 
   .cart-items-table table {
-    min-width: 500px;
+    min-width: 480px;
+    font-size: 0.8rem;
+  }
+
+  .cart-items-table th,
+  .cart-items-table td {
+    padding: 0.6rem 0.5rem;
+  }
+
+  /* Scale down folder on mobile */
+  .cart-folder-wrapper {
+    width: 100%;
+    overflow: hidden;
+  }
+
+  .folder-root {
+    transform: scale(0.8);
+    transform-origin: top center;
+    margin-bottom: -30px;
+  }
+
+  .folder-flip-scale {
+    transform: scale(0.36);
+  }
+
+  .trash-zone-below {
+    margin-top: 0.5rem;
   }
 }
