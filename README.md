@@ -104,7 +104,64 @@ Repositori ini berisi integrasi arsitektur Microservices untuk toko online yang 
 
 ---
 
-## 🎬 6. Tautan Video Demo & Commit SHA
+## 🚪 6. Menjalankan dan Menguji API Gateway
 
-- **Link Video Demo**: (https://drive.google.com/drive/folders/1Ied4ZrWUOlbf0g85Sqzkd26dNNsPW1C4?usp=sharing)
-- **Commit SHA Terakhir**: `f9b25fa52998c295d4a3bd17788c32ee6bc7e684`
+Gateway menjadi satu alamat masuk untuk `product-service`, `cart-service`, `review-service`, dan `order-service`.
+
+| Prefix | Service tujuan |
+| :--- | :--- |
+| `/products` | Product Service |
+| `/carts` | Cart Service |
+| `/reviews` | Review Service |
+| `/api` | Order Service |
+
+Endpoint `GET /catalog` menggabungkan daftar produk dan ringkasan rating dari Review Service.
+Produk tanpa ulasan atau dengan Review Service yang gagal tetap dikirim dengan `rating: null`.
+
+Jalankan gateway beserta service dan database yang dibutuhkannya dari direktori root:
+
+```bash
+docker compose up --build -d gateway
+```
+
+Pastikan container `gateway` berstatus `healthy`:
+
+```bash
+docker compose ps
+```
+
+Lalu uji dari PowerShell. Respons `/health` harus menunjukkan `status: ok`; empat permintaan berikut harus mendapat respons dari service tujuan:
+
+```powershell
+Invoke-RestMethod http://localhost:8080/health
+Invoke-RestMethod http://localhost:8080/catalog
+Invoke-RestMethod http://localhost:8080/products
+Invoke-RestMethod http://localhost:8080/carts/1
+Invoke-RestMethod http://localhost:8080/reviews/product/1
+Invoke-RestMethod http://localhost:8080/api/health
+```
+
+Untuk melihat log gateway jika ada permintaan yang gagal:
+
+```bash
+docker compose logs -f gateway
+```
+
+Jika ingin frontend memakai gateway juga, buat `ecommerce-ui/.env.local` dengan isi berikut, lalu jalankan ulang Vite:
+
+```env
+VITE_PRODUCT_URL=http://localhost:8080
+VITE_CART_URL=http://localhost:8080
+VITE_REVIEW_URL=http://localhost:8080
+VITE_ORDER_URL=http://localhost:8080
+```
+
+Hentikan container setelah selesai:
+
+```bash
+docker compose down
+```
+
+Port service tetap dibuka untuk memudahkan pengujian langsung; client dapat diarahkan ke gateway di `http://localhost:8080`.
+
+---

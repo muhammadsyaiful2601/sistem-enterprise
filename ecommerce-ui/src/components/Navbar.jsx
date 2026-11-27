@@ -1,34 +1,117 @@
 // src/components/Navbar.jsx
-// Menu navigasi dan pemilih user. Belum ada login, jadi user dipilih manual.
+// Navbar sticky: brand, pencarian real-time, navigasi, badge keranjang, dan profil user.
 
-import { NavLink } from 'react-router-dom'
+import { useEffect, useRef, useState } from 'react'
+import { NavLink, useLocation, useNavigate } from 'react-router-dom'
+import {
+  Check,
+  ChevronDown,
+  ClipboardList,
+  Compass,
+  Search,
+  ShoppingCart,
+  UserRound,
+} from 'lucide-react'
+import { getCart } from '../api/cartApi'
+import { useAsync } from '../hooks/useAsync'
 
 const USERS = [1, 2, 3, 4, 5]
 
-export default function Navbar({ userId, onUserChange }) {
+export default function Navbar({ userId, onUserChange, query, onQueryChange, cartRevision }) {
+  const [profileOpen, setProfileOpen] = useState(false)
+  const profileRef = useRef(null)
+  const location = useLocation()
+  const navigate = useNavigate()
+  const { data: cart } = useAsync(() => getCart(userId), [userId, cartRevision])
+
+  const cartCount = cart?.items?.reduce((total, item) => total + item.quantity, 0) || 0
+
+  useEffect(() => {
+    function handleOutsideClick(event) {
+      if (profileRef.current && !profileRef.current.contains(event.target)) {
+        setProfileOpen(false)
+      }
+    }
+    document.addEventListener('mousedown', handleOutsideClick)
+    return () => document.removeEventListener('mousedown', handleOutsideClick)
+  }, [])
+
+  function handleSearch(event) {
+    onQueryChange(event.target.value)
+    if (location.pathname !== '/') navigate('/')
+  }
+
   return (
     <header className="navbar">
       <nav className="navbar-inner" aria-label="Navigasi utama">
         <NavLink className="brand" to="/" end>
           <span className="brand-mark" aria-hidden="true">T</span>
-          Toko Online Syaiful
+          <span>Toko Online Syaiful</span>
         </NavLink>
+
+        <label className="nav-search">
+          <Search aria-hidden="true" />
+          <input
+            type="search"
+            value={query}
+            onChange={handleSearch}
+            placeholder="Cari produk..."
+            aria-label="Cari produk"
+          />
+        </label>
+
         <div className="nav-actions">
-          <NavLink className={({ isActive }) => `nav-link${isActive ? ' is-active' : ''}`} to="/" end>Jelajahi</NavLink>
-          <NavLink className={({ isActive }) => `nav-link${isActive ? ' is-active' : ''}`} to="/cart">
-            <svg className="nav-cart-icon" viewBox="0 0 24 24" fill="none" aria-hidden="true">
-              <path d="M3 4h2l2.2 11.2a2 2 0 0 0 2 1.6h8.4a2 2 0 0 0 1.9-1.4L21 9H6" />
-              <circle cx="10" cy="20" r="1" /><circle cx="18" cy="20" r="1" />
-            </svg>
-            Keranjang
+          <NavLink className={({ isActive }) => `nav-link${isActive ? ' is-active' : ''}`} to="/" end>
+            <Compass aria-hidden="true" />
+            <span className="nav-label">Jelajahi</span>
           </NavLink>
-          <label className="user-select">
-            <span className="user-avatar" aria-hidden="true">U</span>
-            <span className="sr-only">Pilih user</span>
-            <select value={userId} aria-label="Pilih user" onChange={(e) => onUserChange(Number(e.target.value))}>
-              {USERS.map((id) => <option key={id} value={id}>User {id}</option>)}
-            </select>
-          </label>
+
+          <NavLink className={({ isActive }) => `nav-link${isActive ? ' is-active' : ''}`} to="/cart">
+            <span className="nav-icon-wrap">
+              <ShoppingCart aria-hidden="true" />
+              {cartCount > 0 && <span className="cart-badge">{cartCount}</span>}
+            </span>
+            <span className="nav-label">Keranjang</span>
+          </NavLink>
+
+          <NavLink className={({ isActive }) => `nav-link${isActive ? ' is-active' : ''}`} to="/orders">
+            <ClipboardList aria-hidden="true" />
+            <span className="nav-label">Pesanan</span>
+          </NavLink>
+
+          <div className="profile-menu" ref={profileRef}>
+            <button
+              className="profile-trigger"
+              type="button"
+              aria-haspopup="menu"
+              aria-expanded={profileOpen}
+              onClick={() => setProfileOpen((open) => !open)}
+            >
+              <span className="user-avatar" aria-hidden="true"><UserRound /></span>
+              <span className="profile-name">User {userId}</span>
+              <ChevronDown aria-hidden="true" />
+            </button>
+            {profileOpen && (
+              <div className="profile-dropdown" role="menu" aria-label="Pilih user">
+                <p className="profile-dropdown-label">Pilih user</p>
+                {USERS.map((id) => (
+                  <button
+                    className={`profile-option${id === userId ? ' is-active' : ''}`}
+                    key={id}
+                    type="button"
+                    role="menuitem"
+                    onClick={() => {
+                      onUserChange(id)
+                      setProfileOpen(false)
+                    }}
+                  >
+                    User {id}
+                    {id === userId && <Check aria-hidden="true" />}
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
         </div>
       </nav>
     </header>

@@ -4,13 +4,14 @@
 
 import { useEffect, useState } from 'react'
 
-export function useAsync(asyncFn, deps = []) {
+export function useAsync(asyncFn, deps = [], onData) {
   const [reloadCount, setReloadCount] = useState(0)
   const [result, setResult] = useState({ key: null })
 
   // key mengidentifikasi permintaan yang sedang berlaku. Hasil hanya dianggap sah
   // kalau key-nya sama. Kalau deps berubah, atau reload() dipanggil, key berubah
-  // dan tampilan otomatis kembali ke status loading.
+  // dan tampilan otomatis kembali ke status loading. Data lama tetap disimpan
+  // supaya halaman tidak berkedip saat sedang memuat ulang.
   const key = `${JSON.stringify(deps)}:${reloadCount}`
 
   useEffect(() => {
@@ -18,7 +19,10 @@ export function useAsync(asyncFn, deps = []) {
 
     asyncFn()
       .then((data) => {
-        if (!cancelled) setResult({ key, data, error: null })
+        if (!cancelled) {
+          setResult({ key, data, error: null })
+          onData?.(data)
+        }
       })
       .catch((error) => {
         if (!cancelled) setResult({ key, data: null, error })
@@ -28,7 +32,8 @@ export function useAsync(asyncFn, deps = []) {
     return () => {
       cancelled = true
     }
-    // asyncFn sengaja tidak dimasukkan karena fungsi itu dibuat ulang di setiap render.
+    // asyncFn dan onData sengaja tidak dimasukkan karena keduanya dibuat ulang
+    // di setiap render.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [key])
 
@@ -36,7 +41,7 @@ export function useAsync(asyncFn, deps = []) {
 
   return {
     loading,
-    data: loading ? null : result.data,
+    data: result.data,
     error: loading ? null : result.error,
     reload: () => setReloadCount((count) => count + 1),
   }

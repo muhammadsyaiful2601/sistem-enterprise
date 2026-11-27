@@ -1,97 +1,207 @@
 // src/pages/ProductListPage.jsx
-// Halaman daftar produk: data produk dari product-service, rating dari review-service.
+// Storefront: hero + trust bar + katalog filter/sort.
+// Pencarian real-time tetap di navbar; data tetap dari product-service + review-service.
 
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
+import { useLocation, useSearchParams } from 'react-router-dom'
+import { SearchX } from 'lucide-react'
 import { getProductsWithRating } from '../api/aggregate'
 import AsyncView from '../components/AsyncView'
+import HeroBanner from '../components/HeroBanner'
 import ProductCard from '../components/ProductCard'
+import TrustBar from '../components/TrustBar'
 import { useAsync } from '../hooks/useAsync'
+import { CATEGORY_FILTERS, getProductCategory } from '../utils/productCatalog'
 
-export default function ProductListPage() {
+const SORT_OPTIONS = [
+  { value: 'relevance', label: 'Paling Sesuai' },
+  { value: 'price-asc', label: 'Harga: Terendah' },
+  { value: 'price-desc', label: 'Harga: Tertinggi' },
+  { value: 'rating', label: 'Rating Tertinggi' },
+]
+
+function scrollToCatalog() {
+  document.getElementById('katalog')?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+}
+
+export default function ProductListPage({ userId, query, onQueryChange, onCartAdded }) {
   const { loading, data, error, reload } = useAsync(getProductsWithRating)
-  const [query, setQuery] = useState('')
+  const [searchParams, setSearchParams] = useSearchParams()
+  const location = useLocation()
+
   const [availability, setAvailability] = useState('all')
+  const [sort, setSort] = useState('relevance')
+
+  // Kategori menjadi bagian dari URL agar tautan footer (?kategori=SSD)
+  // dan pill kategori selalu selaras tanpa effect tambahan.
+  const requestedCategory = searchParams.get('kategori')
+
+  // Daftar pilihan tetap mengikuti data: kategori utama selalu tampil,
+  // kategori tak dikenal dari backend tetap ditambahkan di belakang.
+  const categories = useMemo(() => {
+    if (!data) return CATEGORY_FILTERS
+    const extra = [...new Set(data.map(getProductCategory))]
+      .filter((item) => !CATEGORY_FILTERS.includes(item))
+    return [...CATEGORY_FILTERS, ...extra]
+  }, [data])
+
+  const activeCategory = categories.includes(requestedCategory) ? requestedCategory : 'Semua'
+
+  function selectCategory(item) {
+    const next = new URLSearchParams(searchParams)
+    if (item === 'Semua') next.delete('kategori')
+    else next.set('kategori', item)
+    setSearchParams(next, { replace: true })
+  }
+
+  function clearCategory() {
+    const next = new URLSearchParams(searchParams)
+    next.delete('kategori')
+    setSearchParams(next, { replace: true })
+  }
+
+  useEffect(() => {
+    if (location.hash !== '#katalog') return
+    const frame = window.requestAnimationFrame(scrollToCatalog)
+    return () => window.cancelAnimationFrame(frame)
+  }, [location.hash, loading])
 
   const products = useMemo(() => {
     const normalizedQuery = query.trim().toLocaleLowerCase('id-ID')
-    return (data || []).filter((product) => {
-      const matchesQuery = product.name.toLocaleLowerCase('id-ID').includes(normalizedQuery)
+    const filtered = (data || []).filter((product) => {
+      const searchable = `${product.name || ''} ${product.description || ''}`
+        .toLocaleLowerCase('id-ID')
+      const matchesQuery = !normalizedQuery || searchable.includes(normalizedQuery)
+      const matchesCategory = activeCategory === 'Semua' || getProductCategory(product) === activeCategory
       const matchesAvailability =
         availability === 'all' ||
         (availability === 'available' ? product.stock > 0 : product.stock <= 0)
-      return matchesQuery && matchesAvailability
+      return matchesQuery && matchesCategory && matchesAvailability
     })
-  }, [availability, data, query])
+
+    const sorted = [...filtered]
+    if (sort === 'price-asc') {
+      sorted.sort((a, b) => Number(a.price) - Number(b.price) || a.id - b.id)
+    } else if (sort === 'price-desc') {
+      sorted.sort((a, b) => Number(b.price) - Number(a.price) || a.id - b.id)
+    } else if (sort === 'rating') {
+      sorted.sort((a, b) =>
+        (Number(b.rating?.average_rating) || 0) - (Number(a.rating?.average_rating) || 0) || a.id - b.id
+      )
+    }
+    return sorted
+  }, [activeCategory, availability, data, query, sort])
+
+  function resetFilters() {
+    onQueryChange('')
+    clearCategory()
+    setAvailability('all')
+    setSort('relevance')
+  }
+
+  function showFeatured() {
+    onQueryChange('')
+    clearCategory()
+    setAvailability('all')
+    setSort('rating')
+    scrollToCatalog()
+  }
 
   return (
-    <section className="catalog-page">
-      <div className="page-heading catalog-heading">
-        <div>
-          <p className="eyebrow">PILIHAN HARI INI</p>
-          <h1>Temukan favoritmu.</h1>
-          <p className="page-intro">Jelajahi koleksi pilihan dengan mudah dan nyaman.</p>
+    <>
+      <HeroBanner onShopNow={scrollToCatalog} onFeatured={showFeatured} />
+      <TrustBar />
+
+      <section className="catalog-page" id="katalog">
+        <div className="page-heading catalog-heading">
+          <div>
+            <p className="eyebrow">KOLEKSI PRODUK</p>
+            <h1>Temukan favoritmu.</h1>
+            <p className="page-intro">Jelajahi koleksi pilihan dengan mudah dan nyaman.</p>
+          </div>
+          <span className="catalog-count">
+            {loading ? 'Memuat koleksi...' : `${products.length} produk ditemukan`}
+          </span>
         </div>
-        <span className="catalog-count">{data ? `${data.length} produk` : 'Koleksi terbaru'}</span>
-      </div>
-      <div className="catalog-toolbar">
-        <label className="search-field">
-          <svg viewBox="0 0 24 24" aria-hidden="true">
-            <circle cx="10.8" cy="10.8" r="6.8" />
-            <path d="m16 16 4.5 4.5" />
-          </svg>
-          <input
-            type="search"
-            placeholder="Cari nama produk..."
-            className="focus:border-transparent focus:ring-2 focus:ring-[#1e463a]"
-            aria-label="Cari nama produk"
-            value={query}
-            onChange={(event) => setQuery(event.target.value)}
-          />
-        </label>
-        <label className="filter-field">
-          <span>Ketersediaan</span>
-          <select value={availability} onChange={(event) => setAvailability(event.target.value)}>
-            <option value="all">Semua produk</option>
-            <option value="available">Tersedia</option>
-            <option value="sold-out">Habis</option>
-          </select>
-        </label>
-      </div>
-      <AsyncView
-        loading={loading}
-        error={error}
-        onRetry={reload}
-        loadingContent={
-          <div className="grid" role="status" aria-label="Memuat produk">
-            {Array.from({ length: 6 }, (_, index) => (
-              <div className="card skeleton-card" key={index}>
-                <div className="skeleton skeleton-art" />
-                <div className="skeleton-copy">
-                  <div className="skeleton skeleton-line short" />
-                  <div className="skeleton skeleton-line" />
-                  <div className="skeleton skeleton-line medium" />
-                </div>
-              </div>
+
+        <div className="catalog-toolbar">
+          <div className="category-pills" aria-label="Filter kategori">
+            {categories.map((item) => (
+              <button
+                className={`category-pill${item === activeCategory ? ' is-active' : ''}`}
+                key={item}
+                type="button"
+                aria-pressed={item === activeCategory}
+                onClick={() => selectCategory(item)}
+              >
+                {item}
+              </button>
             ))}
           </div>
-        }
-      >
-        {data && (
-          products.length ? (
+
+          <div className="catalog-controls">
+            <label className="sort-filter">
+              <span>Urutkan</span>
+              <select value={sort} onChange={(event) => setSort(event.target.value)}>
+                {SORT_OPTIONS.map((option) => (
+                  <option key={option.value} value={option.value}>{option.label}</option>
+                ))}
+              </select>
+            </label>
+
+            <label className="availability-filter">
+              <span>Ketersediaan</span>
+              <select value={availability} onChange={(event) => setAvailability(event.target.value)}>
+                <option value="all">Semua produk</option>
+                <option value="available">Tersedia</option>
+                <option value="sold-out">Habis</option>
+              </select>
+            </label>
+          </div>
+        </div>
+
+        <AsyncView
+          loading={loading}
+          error={error}
+          onRetry={reload}
+          loadingContent={
+            <div className="grid" role="status" aria-label="Memuat produk">
+              {Array.from({ length: 6 }, (_, index) => (
+                <div className="card skeleton-card" key={index}>
+                  <div className="skeleton skeleton-art" />
+                  <div className="skeleton-copy">
+                    <div className="skeleton skeleton-line short" />
+                    <div className="skeleton skeleton-line" />
+                    <div className="skeleton skeleton-line medium" />
+                  </div>
+                </div>
+              ))}
+            </div>
+          }
+        >
+          {products.length ? (
             <div className="grid">
               {products.map((product) => (
-                <ProductCard key={product.id} product={product} />
+                <ProductCard
+                  key={product.id}
+                  product={product}
+                  userId={userId}
+                  onCartAdded={onCartAdded}
+                />
               ))}
             </div>
           ) : (
             <div className="empty-results">
-              <span className="empty-results-icon" aria-hidden="true">⌕</span>
+              <span className="empty-results-icon" aria-hidden="true"><SearchX size={25} /></span>
               <h2>Produk tidak ditemukan</h2>
-              <p className="muted">Coba kata kunci atau filter yang berbeda.</p>
+              <p className="muted">Coba ubah kata kunci, kategori, atau filter ketersediaan.</p>
+              <button className="button-secondary reset-filter-button" type="button" onClick={resetFilters}>
+                Reset filter
+              </button>
             </div>
-          )
-        )}
-      </AsyncView>
-    </section>
+          )}
+        </AsyncView>
+      </section>
+    </>
   )
 }

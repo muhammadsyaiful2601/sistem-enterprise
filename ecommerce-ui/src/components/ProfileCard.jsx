@@ -62,7 +62,7 @@ const GRAIN = `url("data:image/svg+xml,${encodeURIComponent(
 
 const PLACEHOLDER_AVATAR = `data:image/svg+xml,${encodeURIComponent(
   `<svg xmlns="http://www.w3.org/2000/svg" width="400" height="500" viewBox="0 0 400 500">
-    <rect width="400" height="500" fill="#e8e7e1"/>
+    <rect width="400" height="500" fill="#E5E7EB"/>
     <rect x="150" y="180" width="100" height="100" rx="12" fill="#c4c4b8" opacity="0.5"/>
     <rect x="120" y="320" width="160" height="10" rx="5" fill="#c4c4b8" opacity="0.3"/>
     <rect x="140" y="350" width="120" height="8" rx="4" fill="#c4c4b8" opacity="0.25"/>
@@ -109,7 +109,9 @@ const ProfileCard = ({
   const engineRef = useRef(null);
   const settings = { enableTilt, tiltStrength, parallax, mobileTiltSensitivity, intro };
   const settingsRef = useRef(settings);
-  settingsRef.current = settings;
+  useEffect(() => {
+    settingsRef.current = settings;
+  });
 
   const resolvedAvatar = avatarUrl || PLACEHOLDER_AVATAR;
 

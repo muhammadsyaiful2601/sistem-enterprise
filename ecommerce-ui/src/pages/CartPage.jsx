@@ -3,46 +3,43 @@
 // Folder interaktif (React Bits): drag & drop, klik detail, buang ke tempat sampah.
 // Tabel detail di bawah folder dengan optimistic update.
 
-import { useState, useRef, useEffect } from 'react'
-import { Link } from 'react-router-dom'
+import { useCallback, useRef, useState } from 'react'
+import { Link, useNavigate } from 'react-router-dom'
 import { getCartDetail } from '../api/aggregate'
 import { clearCart, removeCartItem, updateCartItem } from '../api/cartApi'
-import AsyncView from '../components/AsyncView'
+import { createOrder } from '../api/orderApi'
 import Folder from '../components/Folder'
 import { useAsync } from '../hooks/useAsync'
 import { describeError, formatRupiah } from '../utils/format'
 
-export default function CartPage({ userId }) {
-  const { loading, data, error, reload } = useAsync(() => getCartDetail(userId), [userId])
+export default function CartPage({ userId, onCartChange }) {
+  const navigate = useNavigate()
   const [actionError, setActionError] = useState(null)
-  const [focusedItem, setFocusedItem] = useState(null)
+  const [checkingOut, setCheckingOut] = useState(false)
+  const [focusedItemId, setFocusedItemId] = useState(null)
   const [confirmDelete, setConfirmDelete] = useState(null)
   const [isFolderOpen, setIsFolderOpen] = useState(true)
   const [localItems, setLocalItems] = useState(null)
   const trashRef = useRef(null)
   const folderRef = useRef(null)
-  const lastDataRef = useRef(null)
-  if (data) lastDataRef.current = data
-  const displayData = data || lastDataRef.current
 
-  // Reset optimistic update saat data server berubah
-  useEffect(() => {
-    setLocalItems(null)
-  }, [displayData]) // eslint-disable-line react-hooks/exhaustive-deps
+  // Data server yang baru menggantikan hasil optimistic update.
+  const clearLocalItems = useCallback(() => setLocalItems(null), [])
+  const { loading, data, error, reload } = useAsync(
+    () => getCartDetail(userId),
+    [userId],
+    clearLocalItems
+  )
+  const displayData = data
 
   const effectiveData = localItems
     ? { ...displayData, items: localItems }
     : displayData
 
-  // Sinkronkan focusedItem dengan data terbaru
-  useEffect(() => {
-    if (focusedItem && effectiveData) {
-      const fresh = effectiveData.items.find(i => i.id === focusedItem.id)
-      if (fresh && fresh.quantity !== focusedItem.quantity) {
-        setFocusedItem(fresh)
-      }
-    }
-  }, [effectiveData]) // eslint-disable-line react-hooks/exhaustive-deps
+  // Simpan hanya id: detailnya selalu diambil dari data terbaru.
+  const focusedItem = focusedItemId != null
+    ? effectiveData?.items.find((item) => item.id === focusedItemId) || null
+    : null
 
   function requestDelete(cartItem) {
     setConfirmDelete(cartItem)
@@ -58,6 +55,7 @@ export default function CartPage({ userId }) {
     setActionError(null)
     try {
       await action()
+      onCartChange?.()
       reload()
     } catch (err) {
       setActionError(err)
@@ -88,6 +86,23 @@ export default function CartPage({ userId }) {
   async function clearCartOptimistic() {
     setLocalItems([])
     await run(() => clearCart(userId))
+  }
+
+  async function handleCheckout() {
+    if (checkingOut) return
+    setActionError(null)
+    setCheckingOut(true)
+    try {
+      // order-service mengambil isi keranjang sendiri, memvalidasi stok,
+      // lalu mengosongkan keranjang setelah pesanan tersimpan.
+      await createOrder(userId)
+      onCartChange?.()
+      navigate('/orders')
+    } catch (err) {
+      setActionError(err)
+    } finally {
+      setCheckingOut(false)
+    }
   }
 
   if (loading && !data) {
@@ -169,7 +184,7 @@ export default function CartPage({ userId }) {
     )
   }
 
-  const items = effectiveData.items.map((item, index) => {
+  const items = effectiveData.items.map((item) => {
     const product = item.product
     const hasImage = Boolean(product?.image) && String(product.image).trim() !== ''
     return {
@@ -180,7 +195,7 @@ export default function CartPage({ userId }) {
         : 'Harga tidak tersedia',
       cartItem: item,
       onContactClick: () => {
-        setFocusedItem(item)
+        setFocusedItemId(item.id)
       },
     }
   })
@@ -213,7 +228,7 @@ export default function CartPage({ userId }) {
             items={items}
             mode="flap"
             variant="solid"
-            color="#1e463a"
+            color="#1B3B2B"
             paperColor="#ffffff"
             tabPosition="right"
             layout="spread"
@@ -223,7 +238,7 @@ export default function CartPage({ userId }) {
             onOpenChange={setIsFolderOpen}
             onItemClick={(item, index) => {
               const cartItem = effectiveData.items[index]
-              setFocusedItem(cartItem)
+              if (cartItem) setFocusedItemId(cartItem.id)
             }}
             onItemDrop={(item, index, inside, dropX, dropY) => {
               const folderRoot = folderRef.current?.querySelector('.folder-root')
@@ -347,6 +362,14 @@ export default function CartPage({ userId }) {
           <div className="summary-line"><span>Jumlah item</span><strong>{totalItems}</strong></div>
           <div className="summary-total"><span>Total</span><strong>{formatRupiah(effectiveData.totalPrice)}</strong></div>
           <p className="summary-note">Total belum termasuk biaya pengiriman.</p>
+          <button
+            className="button-primary checkout-button"
+            type="button"
+            disabled={checkingOut || effectiveData.items.length === 0}
+            onClick={handleCheckout}
+          >
+            {checkingOut ? <><span className="button-spinner" /> Memproses pesanan...</> : 'Checkout pesanan'}
+          </button>
           <button className="button-secondary clear-cart-button" type="button" onClick={clearCartOptimistic}>
             Kosongkan keranjang
           </button>
@@ -356,7 +379,7 @@ export default function CartPage({ userId }) {
       {focusedItem && (
         <div className="cart-detail-overlay" role="dialog" aria-modal="true" aria-label="Detail item keranjang">
           <div className="cart-detail-card">
-            <button type="button" className="cart-detail-close" onClick={() => setFocusedItem(null)} aria-label="Tutup detail">✕</button>
+            <button type="button" className="cart-detail-close" onClick={() => setFocusedItemId(null)} aria-label="Tutup detail">✕</button>
             <div className="cart-detail-image" style={{ marginTop: '0.5rem' }}>
               {focusedItem.product?.image ? (
                 <img
@@ -404,7 +427,7 @@ export default function CartPage({ userId }) {
                 <button type="button" aria-label="Tambah" onClick={() => changeQty(focusedItem.id, 1)}>+</button>
               </div>
             </div>
-            <button type="button" className="button-danger remove-focus-button" onClick={() => { requestDelete(focusedItem); setFocusedItem(null) }}>
+            <button type="button" className="button-danger remove-focus-button" onClick={() => { requestDelete(focusedItem); setFocusedItemId(null) }}>
               Hapus dari keranjang
             </button>
           </div>

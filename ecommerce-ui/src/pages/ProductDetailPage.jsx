@@ -11,7 +11,7 @@ import StarRating from '../components/StarRating'
 import { useAsync } from '../hooks/useAsync'
 import { describeError, formatRupiah } from '../utils/format'
 
-export default function ProductDetailPage({ userId }) {
+export default function ProductDetailPage({ userId, onCartAdded }) {
   const { id } = useParams() // nilai id dari alamat /products/:id
   const { loading, data, error, reload } = useAsync(() => getProductDetail(id), [id])
 
@@ -32,6 +32,7 @@ export default function ProductDetailPage({ userId }) {
     setAdding(true)
     try {
       await addToCart(userId, Number(id), amount)
+      onCartAdded?.()
       setCartMessage({ type: 'success', text: 'Produk berhasil masuk ke keranjang.' })
     } catch (err) {
       setCartMessage({ type: 'error', text: describeError(err) })

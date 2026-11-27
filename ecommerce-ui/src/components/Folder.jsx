@@ -693,7 +693,7 @@ const FolderImage = ({ src, alt, title, description }) => {
 
 const PLACEHOLDER_AVATAR = `data:image/svg+xml,${encodeURIComponent(
   `<svg xmlns="http://www.w3.org/2000/svg" width="400" height="500" viewBox="0 0 400 500">
-    <rect width="400" height="500" fill="#e8e7e1"/>
+    <rect width="400" height="500" fill="#E5E7EB"/>
     <rect x="150" y="180" width="100" height="100" rx="12" fill="#c4c4b8" opacity="0.5"/>
     <rect x="120" y="320" width="160" height="10" rx="5" fill="#c4c4b8" opacity="0.3"/>
     <rect x="140" y="350" width="120" height="8" rx="4" fill="#c4c4b8" opacity="0.25"/>
@@ -701,7 +701,7 @@ const PLACEHOLDER_AVATAR = `data:image/svg+xml,${encodeURIComponent(
   </svg>`
 )}`;
 
-const FolderFlipCard = ({ image, title, description, cartItem, onContactClick }) => {
+const FolderFlipCard = ({ image, title, cartItem, onContactClick }) => {
   const [broken, setBroken] = useState(false);
   const product = cartItem?.product;
   const priceText = product ? `Rp ${Number(product.price).toLocaleString('id-ID')}` : 'Harga tidak tersedia';
@@ -721,7 +721,7 @@ const FolderFlipCard = ({ image, title, description, cartItem, onContactClick })
               display: 'flex',
               flexDirection: 'column',
               position: 'relative',
-              background: '#1e463a',
+              background: '#1B3B2B',
             }}>
               <div style={{ flex: 1, overflow: 'hidden', paddingTop: '8px' }}>
                 <img
@@ -762,7 +762,7 @@ const FolderFlipCard = ({ image, title, description, cartItem, onContactClick })
               fontSize: '11px',
               overflow: 'hidden',
             }}>
-              <div style={{ fontSize: '13px', fontWeight: 800, marginBottom: '8px', color: '#1e463a' }}>
+              <div style={{ fontSize: '13px', fontWeight: 800, marginBottom: '8px', color: '#1B3B2B' }}>
                 {title}
               </div>
               <div style={{ marginBottom: '4px' }}>
@@ -785,7 +785,7 @@ const FolderFlipCard = ({ image, title, description, cartItem, onContactClick })
                 <div style={{
                   marginTop: '6px',
                   paddingTop: '6px',
-                  borderTop: '1px solid #e8e7e1',
+                  borderTop: '1px solid #E5E7EB',
                   fontSize: '10px',
                   lineHeight: 1.4,
                   color: '#64748b',
@@ -806,7 +806,7 @@ const FolderFlipCard = ({ image, title, description, cartItem, onContactClick })
                     marginTop: 'auto',
                     marginBottom: '8px',
                     padding: '6px 12px',
-                    background: '#1e463a',
+                    background: '#1B3B2B',
                     color: '#fff',
                     border: 'none',
                     borderRadius: '6px',
@@ -1025,7 +1025,9 @@ const Folder = ({
   );
 
   const setOpenRef = useRef(setOpen);
-  setOpenRef.current = setOpen;
+  useEffect(() => {
+    setOpenRef.current = setOpen;
+  }, [setOpen]);
 
   // Saat folder ditutup, kembalikan semua kartu yang terserak ke dalam folder
   useEffect(() => {
@@ -1041,34 +1043,36 @@ const Folder = ({
   const insideBottom = rgbString(backTone);
 
   const settingsRef = useRef(null);
-  settingsRef.current = {
-    open: isOpen,
-    layout,
-    openOn,
-    peek,
-    intro,
-    draggable,
-    zoomOnClick,
-    closeOnOutsideClick,
-    onItemClick,
-    onItemDrop,
-    tilt: clamp(tilt, 0, 1.5),
-    bounce: clamp(bounce, 0, 1),
-    speed: clamp(speed, 0.2, 3),
-    frost: clamp(frost, 0, 1),
-    count,
-    entries,
-    glass,
-    light: theme === 'light',
-    tint: rgb,
-    insideTop,
-    insideBottom,
-    insideTone: [mixRgb(rgb, [0, 0, 0], 0.08).map(v => v / 255), backTone.map(v => v / 255)],
-    content: `${mode}|${scale}|${paperColor}|${color}|${g.tabX}|${g.tabW}`,
-    depth: Math.round(Math.max(g.w, g.h) * 5),
-    view,
-    g
-  };
+  useEffect(() => {
+    settingsRef.current = {
+      open: isOpen,
+      layout,
+      openOn,
+      peek,
+      intro,
+      draggable,
+      zoomOnClick,
+      closeOnOutsideClick,
+      onItemClick,
+      onItemDrop,
+      tilt: clamp(tilt, 0, 1.5),
+      bounce: clamp(bounce, 0, 1),
+      speed: clamp(speed, 0.2, 3),
+      frost: clamp(frost, 0, 1),
+      count,
+      entries,
+      glass,
+      light: theme === 'light',
+      tint: rgb,
+      insideTop,
+      insideBottom,
+      insideTone: [mixRgb(rgb, [0, 0, 0], 0.08).map(v => v / 255), backTone.map(v => v / 255)],
+      content: `${mode}|${scale}|${paperColor}|${color}|${g.tabX}|${g.tabW}`,
+      depth: Math.round(Math.max(g.w, g.h) * 5),
+      view,
+      g
+    };
+  });
 
   useEffect(() => {
     const root = rootRef.current;
@@ -2024,7 +2028,7 @@ const Folder = ({
     '--folder-doc-w': `${g.docW}px`,
     '--folder-doc-h': `${g.docH}px`,
     '--folder-frost': `${(1.5 + clamp(frost, 0, 1) * 10) * scale}px`,
-    '--folder-depth': `${settingsRef.current.depth}px`,
+    '--folder-depth': `${Math.round(Math.max(g.w, g.h) * 5)}px`,
     '--folder-scale': scale,
     ...style
   };

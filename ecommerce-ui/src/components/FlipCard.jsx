@@ -63,7 +63,9 @@ export default function FlipCard({
   const [dragging, setDragging] = useState(false);
   const shown = controlled ? flipped : inner;
   const shownRef = useRef(shown);
-  shownRef.current = shown;
+  useEffect(() => {
+    shownRef.current = shown;
+  }, [shown]);
   const rootRef = useRef(null);
   const grip = useRef(null);
   const spin = useRef(null);
@@ -128,7 +130,9 @@ export default function FlipCard({
     if (disabled || e.button !== 0 || grip.current) return;
     try {
       e.currentTarget.setPointerCapture(e.pointerId);
-    } catch {}
+    } catch {
+      // Browser tidak mendukung pointer capture; drag tetap bekerja.
+    }
     spin.current?.stop();
     grip.current = {
       id: e.pointerId,
@@ -177,7 +181,9 @@ export default function FlipCard({
     grip.current = null;
     try {
       if (e.currentTarget.hasPointerCapture(e.pointerId)) e.currentTarget.releasePointerCapture(e.pointerId);
-    } catch {}
+    } catch {
+      // Pointer capture sudah dilepas oleh browser.
+    }
     setDragging(false);
     if (e.pointerType === 'touch' || !rootRef.current?.matches(':hover')) rest();
     if (!g.moved) {

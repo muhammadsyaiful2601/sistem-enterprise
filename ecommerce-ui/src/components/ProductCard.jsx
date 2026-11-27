@@ -1,73 +1,135 @@
 // src/components/ProductCard.jsx
-// Satu kartu produk di halaman daftar.
+// Kartu produk retail: gambar 4:3 + fallback cerdas, badge kategori/stok,
+// rating sejajar, dan dua CTA (detail + tambah ke keranjang).
 
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { ImageOff, ShoppingCart } from 'lucide-react'
+import { ArrowUpRight, Check, ImageOff, Plus } from 'lucide-react'
+import { addToCart } from '../api/cartApi'
 import { formatRupiah } from '../utils/format'
-import ReflectiveCard from './ReflectiveCard'
+import {
+  getProductCategory,
+  getProductImage,
+  getProductImageFallback,
+  hasProductImage,
+} from '../utils/productCatalog'
 import StarRating from './StarRating'
 
-export default function ProductCard({ product }) {
-  const { id, name, price, stock, rating } = product
-  const image = typeof product.image === 'string' ? product.image.trim() : ''
-  const [failedImage, setFailedImage] = useState('')
+// Komponen gambar dipisah supaya state fallback ikut ter-reset otomatis
+// lewat key saat sumber gambar produk berubah (tanpa effect sinkronisasi).
+function ProductImage({ product, name, category }) {
+  const primaryImage = getProductImage(product)
+  const fallbackImage = getProductImageFallback(product)
+  const [useFallback, setUseFallback] = useState(() => !hasProductImage(product))
+  const [fallbackFailed, setFallbackFailed] = useState(false)
+
+  function handleImageError() {
+    if (!useFallback && primaryImage !== fallbackImage) {
+      setUseFallback(true)
+      return
+    }
+    setFallbackFailed(true)
+  }
 
   return (
-    <ReflectiveCard
-      className="card group overflow-hidden rounded-2xl border border-[#e8e7e1] bg-white transition-all duration-300 hover:-translate-y-1 hover:shadow-xl"
-      name={name}
-      role={formatRupiah(price)}
-      status={stock > 0 ? 'Tersedia' : 'Habis'}
-      statusColor={stock > 0 ? '#22c55e' : '#ef4444'}
-      theme="light"
-      metalness={0.45}
-      roughness={0.5}
-      glare={0.18}
-      shine={0.8}
-      bevel={1}
-      width="100%"
-      height="auto"
-      radius={16}
-    >
-      {image && failedImage !== image ? (
+    <div className="product-card-media aspect-[4/3]">
+      {!fallbackFailed ? (
         <img
-          className="product-card-image h-48 w-full rounded-t-2xl object-cover"
-          src={image}
-          alt={name}
+          className="product-card-image transition-transform duration-300 group-hover:scale-105"
+          src={useFallback ? fallbackImage : primaryImage}
+          alt={`${name} - ${category}`}
           loading="lazy"
-          onError={() => setFailedImage(image)}
+          onError={handleImageError}
         />
       ) : (
-        <div className="product-image-empty product-card-image h-48 w-full rounded-t-2xl" role="img" aria-label="Gambar produk belum tersedia">
-          <ImageOff aria-hidden="true" size={30} strokeWidth={1.6} />
-          <span>Gambar belum tersedia</span>
+        <div className="product-image-fallback" role="img" aria-label={`Foto ${name} belum dapat dimuat`}>
+          <ImageOff size={26} strokeWidth={1.6} aria-hidden="true" />
+          <span>Foto belum dapat dimuat</span>
         </div>
       )}
-      <div className="product-card-content">
-        <div className="product-card-meta flex items-center justify-between">
-          <span className={`stock-pill ${stock > 0 ? 'is-available' : 'is-sold-out'}`}>
-            {stock > 0 ? 'Tersedia' : 'Habis'}
-          </span>
-          <span className="product-stock">{stock > 0 ? `${stock} stok` : 'Stok 0'}</span>
-        </div>
-        <h3>
-          <Link to={`/products/${id}`} className="hover:text-[#1e463a]">{name}</Link>
+
+      <span className="category-badge">{category}</span>
+      <span className={`stock-badge ${product.stock > 0 ? 'is-available' : 'is-sold-out'}`}>
+        Stok: {product.stock}
+      </span>
+    </div>
+  )
+}
+
+export default function ProductCard({ product, userId, onCartAdded }) {
+  const { id, name, description, price, stock, rating } = product
+  const category = getProductCategory(product)
+  const [adding, setAdding] = useState(false)
+  const [added, setAdded] = useState(false)
+  const [actionError, setActionError] = useState(false)
+
+  useEffect(() => {
+    if (!added) return undefined
+    const timer = window.setTimeout(() => setAdded(false), 1600)
+    return () => window.clearTimeout(timer)
+  }, [added])
+
+  async function handleQuickAdd() {
+    if (adding || stock <= 0) return
+    setAdding(true)
+    setActionError(false)
+    try {
+      await addToCart(userId, id, 1)
+      setAdded(true)
+      onCartAdded?.()
+    } catch {
+      setActionError(true)
+    } finally {
+      setAdding(false)
+    }
+  }
+
+  return (
+    <article className="product-card group transition-all duration-200 hover:-translate-y-1 hover:shadow-lg">
+      <ProductImage key={`${id}:${getProductImage(product)}`} product={product} name={name} category={category} />
+
+      <div className="product-card-body">
+        <h3 className="product-card-title">
+          <Link to={`/products/${id}`}>{name}</Link>
         </h3>
-        <p className="price text-xl font-bold text-[#1e463a]">{formatRupiah(price)}</p>
-        {rating ? (
-          <StarRating average={rating.average_rating} total={rating.total_reviews} />
-        ) : (
-          <span className="muted">Rating belum tersedia</span>
-        )}
-        <Link
-          className="product-card-cta mt-4 flex w-full items-center justify-center gap-2 rounded-lg bg-[#1e463a] py-2.5 font-medium text-white transition-colors hover:bg-[#15332a]"
-          to={`/products/${id}`}
-        >
-          <ShoppingCart aria-hidden="true" size={17} strokeWidth={2} />
-          Lihat detail
-        </Link>
+        <p className="product-card-description">
+          {description || 'Deskripsi produk belum tersedia.'}
+        </p>
+
+        <div className="product-card-rating">
+          {rating && Number(rating.total_reviews) > 0 ? (
+            <StarRating
+              average={Number(rating.average_rating)}
+              total={Number(rating.total_reviews)}
+            />
+          ) : (
+            <span className="rating-empty text-xs text-stone-400">Belum ada ulasan</span>
+          )}
+        </div>
+
+        <div className="product-card-footer">
+          <p className="product-card-price">{formatRupiah(price)}</p>
+          <div className="product-card-actions">
+            <Link className="button-detail" to={`/products/${id}`}>
+              Lihat Detail <ArrowUpRight size={15} aria-hidden="true" />
+            </Link>
+            <button
+              className="button-add"
+              type="button"
+              disabled={adding || stock <= 0}
+              onClick={handleQuickAdd}
+              aria-label={`Tambah ${name} ke keranjang`}
+              title={stock > 0 ? 'Tambah ke keranjang' : 'Stok habis'}
+            >
+              {added ? <Check size={15} aria-hidden="true" /> : <Plus size={15} aria-hidden="true" />}
+              {added ? 'Ditambah' : 'Keranjang'}
+            </button>
+          </div>
+          {actionError && (
+            <p className="product-card-action-error" role="alert">Gagal menambah ke keranjang.</p>
+          )}
+        </div>
       </div>
-    </ReflectiveCard>
+    </article>
   )
 }
