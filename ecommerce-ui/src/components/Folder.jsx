@@ -1,5 +1,6 @@
 // src/components/Folder.jsx
 // Folder interaktif untuk keranjang: drag & drop, klik detail, dan buang ke tempat sampah.
+// Visual luar digambar sebagai keranjang (pegangan + badan + roda); logika tetap sama.
 // Sumber: React Bits (Folder component).
 
 'use client';
@@ -142,18 +143,17 @@ const measureFolder = (book, scale, labelWidth, hasLabel, tabPosition) => {
   };
 };
 
+// Siluet badan keranjang: kotak membulat dari bawah pegangan sampai dasar,
+// tanpa jendolan tab folder. Bounding box (tabH + h) tetap sama agar seluruh
+// logika drag, klik, dan buang tidak berubah.
 const backPath = g => {
-  const { w, h, tabX, tabW, tabH, shoulder } = g;
+  const { w, h, tabH } = g;
   const [tl, tr, br, bl] = g.corners;
   const top = tabH;
   const bottom = tabH + h;
   return [
     `M 0 ${top + tl}`,
     `Q 0 ${top} ${tl} ${top}`,
-    `L ${tabX - shoulder} ${top}`,
-    `C ${tabX} ${top} ${tabX} 0 ${tabX + shoulder} 0`,
-    `L ${tabX + tabW - shoulder} 0`,
-    `C ${tabX + tabW} 0 ${tabX + tabW} ${top} ${tabX + tabW + shoulder} ${top}`,
     `L ${w - tr} ${top}`,
     `Q ${w} ${top} ${w} ${top + tr}`,
     `L ${w} ${bottom - br}`,
@@ -162,6 +162,36 @@ const backPath = g => {
     `Q 0 ${bottom} 0 ${bottom - bl}`,
     'Z'
   ].join(' ');
+};
+
+// Pegangan keranjang: busur melengkung yang menempel di tepi atas badan
+// (memakai zona tinggi tab lama sehingga tinggi kotak tidak berubah).
+const handlePath = g => {
+  const { w, tabH, scale } = g;
+  const legL = w * 0.14;
+  const legR = w * 0.86;
+  const yTop = 3.5 * scale;
+  const radius = Math.min(10 * scale, (legR - legL) / 2);
+  return [
+    `M ${legL} ${tabH}`,
+    `L ${legL} ${yTop + radius}`,
+    `Q ${legL} ${yTop} ${legL + radius} ${yTop}`,
+    `L ${legR - radius} ${yTop}`,
+    `Q ${legR} ${yTop} ${legR} ${yTop + radius}`,
+    `L ${legR} ${tabH}`
+  ].join(' ');
+};
+
+// Dua roda di bawah badan keranjang (digambar di luar bounding box logika).
+const WHEEL_RADIUS = 10;
+const cartWheels = g => {
+  const { w, h, tabH, scale } = g;
+  const r = WHEEL_RADIUS * scale;
+  const cy = tabH + h + r * 0.55;
+  return [
+    { cx: w * 0.3, cy, r },
+    { cx: w * 0.7, cy, r }
+  ];
 };
 
 const VERTEX = `#version 300 es
@@ -2034,6 +2064,9 @@ const Folder = ({
   };
 
   const shape = backPath(g);
+  const handle = handlePath(g);
+  const wheels = cartWheels(g);
+  const wheelBottom = wheels.reduce((max, wheel) => Math.max(max, wheel.cy + wheel.r), total);
 
   return (
     <div
@@ -2052,7 +2085,7 @@ const Folder = ({
         role="button"
         tabIndex={0}
         aria-expanded={isOpen}
-        aria-label={label ? `${label} folder` : 'Folder'}
+        aria-label={label || 'Folder'}
         onClick={toggle}
         onKeyDown={event => {
           if (event.target !== event.currentTarget) return;
@@ -2071,6 +2104,29 @@ const Folder = ({
           </div>
           <svg className="folder-back-rim" width={g.w} height={total} viewBox={`0 0 ${g.w} ${total}`}>
             <path className="folder-focus" d={shape} />
+          </svg>
+          <svg
+            className="folder-cart-svg folder-cart-handle"
+            width={g.w}
+            height={g.tabH}
+            viewBox={`0 0 ${g.w} ${g.tabH}`}
+            aria-hidden="true"
+          >
+            <path d={handle} />
+          </svg>
+          <svg
+            className="folder-cart-svg folder-cart-wheels"
+            width={g.w}
+            height={wheelBottom}
+            viewBox={`0 0 ${g.w} ${wheelBottom}`}
+            aria-hidden="true"
+          >
+            {wheels.map(wheel => (
+              <g key={`${wheel.cx}`}>
+                <circle className="wheel-tyre" cx={wheel.cx} cy={wheel.cy} r={wheel.r} />
+                <circle className="wheel-hub" cx={wheel.cx} cy={wheel.cy} r={wheel.r * 0.42} />
+              </g>
+            ))}
           </svg>
           {label && (
             <span className="folder-tab-text" style={{ left: g.tabX, width: g.tabW }}>

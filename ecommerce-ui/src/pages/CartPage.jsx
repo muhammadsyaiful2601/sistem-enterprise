@@ -230,7 +230,7 @@ export default function CartPage({ userId, onCartChange }) {
             variant="solid"
             color="#1B3B2B"
             paperColor="#ffffff"
-            tabPosition="right"
+            tabPosition="center"
             layout="spread"
             size={1.05}
             openOn="click"

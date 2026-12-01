@@ -28,7 +28,7 @@ const TRUST_ITEMS = [
 
 export default function TrustBar() {
   return (
-    <section className="trust-bar mx-auto max-w-7xl" aria-label="Keunggulan layanan">
+    <section className="trust-bar" aria-label="Keunggulan layanan">
       {TRUST_ITEMS.map(({ icon: Icon, title, description }) => (
         <div className="trust-item" key={title}>
           <span className="trust-icon" aria-hidden="true"><Icon size={20} strokeWidth={1.8} /></span>

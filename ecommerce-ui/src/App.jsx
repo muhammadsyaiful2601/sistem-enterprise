@@ -22,6 +22,9 @@ export default function App() {
   // badge di navbar segar setelah item ditambahkan/diubah.
   const [query, setQuery] = useState('')
   const [cartRevision, setCartRevision] = useState(0)
+  // Naik saat ulasan baru disimpan di detail supaya katalog & hero
+  // mengambil ringkasan rating terbaru dari gateway tanpa refresh manual.
+  const [catalogRevision, setCatalogRevision] = useState(0)
 
   function changeUser(value) {
     setUserId(value)
@@ -30,6 +33,10 @@ export default function App() {
 
   function notifyCartChanged() {
     setCartRevision((revision) => revision + 1)
+  }
+
+  function notifyCatalogChanged() {
+    setCatalogRevision((revision) => revision + 1)
   }
 
   return (
@@ -58,13 +65,18 @@ export default function App() {
                   query={query}
                   onQueryChange={setQuery}
                   onCartAdded={notifyCartChanged}
+                  catalogRevision={catalogRevision}
                 />
               }
             />
             <Route
               path="/products/:id"
               element={
-                <ProductDetailPage userId={userId} onCartAdded={notifyCartChanged} />
+                <ProductDetailPage
+                  userId={userId}
+                  onCartAdded={notifyCartChanged}
+                  onReviewChanged={notifyCatalogChanged}
+                />
               }
             />
             <Route path="/cart" element={<CartPage userId={userId} onCartChange={notifyCartChanged} />} />

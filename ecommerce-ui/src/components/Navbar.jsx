@@ -38,7 +38,15 @@ export default function Navbar({ userId, onUserChange, query, onQueryChange, car
 
   function handleSearch(event) {
     onQueryChange(event.target.value)
+    // Dari detail (atau halaman lain) langsung kembali ke katalog dengan query aktif.
     if (location.pathname !== '/') navigate('/')
+  }
+
+  function handleSearchKeyDown(event) {
+    if (event.key === 'Enter' && location.pathname !== '/') {
+      event.preventDefault()
+      navigate('/')
+    }
   }
 
   return (
@@ -57,6 +65,7 @@ export default function Navbar({ userId, onUserChange, query, onQueryChange, car
             onChange={handleSearch}
             placeholder="Cari produk..."
             aria-label="Cari produk"
+            onKeyDown={handleSearchKeyDown}
           />
         </label>
 

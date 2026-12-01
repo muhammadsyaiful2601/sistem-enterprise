@@ -1,49 +1,99 @@
 // src/pages/ProductDetailPage.jsx
-// Halaman detail: informasi produk, tombol masuk keranjang, dan daftar review.
+// Halaman detail memakai sumber data dan helper yang sama dengan katalog:
+// produk + ringkasan rating dari gateway, daftar ulasan dari review-service.
 
 import { useEffect, useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
+import { ImageOff, Minus, Plus } from 'lucide-react'
 import { getProductDetail } from '../api/aggregate'
+import { getProductReviews } from '../api/reviewApi'
 import { addToCart } from '../api/cartApi'
 import AsyncView from '../components/AsyncView'
+import ProductImage from '../components/ProductImage'
 import ReviewForm from '../components/ReviewForm'
 import StarRating from '../components/StarRating'
 import { useAsync } from '../hooks/useAsync'
 import { describeError, formatRupiah } from '../utils/format'
+import { getProductCategory } from '../utils/productCatalog'
+import { formatRating, getRatingSummary } from '../utils/rating'
 
-export default function ProductDetailPage({ userId, onCartAdded }) {
-  const { id } = useParams() // nilai id dari alamat /products/:id
+export default function ProductDetailPage({ userId, onCartAdded, onReviewChanged }) {
+  const { id } = useParams()
+  const productId = Number(id)
   const { loading, data, error, reload } = useAsync(() => getProductDetail(id), [id])
 
-  // Jumlah disimpan sebagai teks, supaya kolomnya bisa dikosongkan saat mengetik.
-  const [quantity, setQuantity] = useState('1')
-  const [cartMessage, setCartMessage] = useState(null)
+  const [reviewOverride, setReviewOverride] = useState(null)
+  const [quantityState, setQuantityState] = useState({ key: '', value: 1 })
   const [adding, setAdding] = useState(false)
+  const [notice, setNotice] = useState(null)
+
+  const product = data?.product
+  const stock = Number(product?.stock) || 0
+  const category = getProductCategory(product)
+
+  // Overlay ulasan memakai key productId: otomatis ter-reset saat pindah produk
+  // dan langsung memakai hasil fetch terbaru setelah review dikirim.
+  const reviews =
+    reviewOverride?.productId === productId ? reviewOverride.payload : (data?.reviews ?? null)
+  const rating = getRatingSummary(reviews ?? product)
+  const reviewList = reviews?.reviews || []
+
+  // Quantity juga ber-key, sehingga tidak perlu effect untuk mengembalikan ke 1.
+  const quantityKey = `${id}:${stock}`
+  const quantity = quantityState.key === quantityKey ? quantityState.value : 1
+
+  function changeQuantity(updater) {
+    setQuantityState((current) => {
+      // Pakai nilai dari state sebelumnya supaya beberapa klik cepat tidak hilang.
+      const currentValue = current.key === quantityKey ? current.value : 1
+      const next = typeof updater === 'function' ? updater(currentValue) : updater
+      const clamped = stock > 0 ? Math.min(stock, Math.max(1, next)) : 1
+      return { key: quantityKey, value: clamped }
+    })
+  }
 
   useEffect(() => {
-    if (!cartMessage) return undefined
-    const timeout = window.setTimeout(() => setCartMessage(null), 3600)
+    if (!notice) return undefined
+    const timeout = window.setTimeout(() => setNotice(null), 3600)
     return () => window.clearTimeout(timeout)
-  }, [cartMessage])
+  }, [notice])
 
   async function handleAddToCart() {
-    if (adding) return
-    const amount = Math.max(1, Number(quantity) || 1)
+    if (adding || stock <= 0) return
+    const amount = Math.min(stock, Math.max(1, quantity))
     setAdding(true)
     try {
-      await addToCart(userId, Number(id), amount)
+      await addToCart(userId, productId, amount)
       onCartAdded?.()
-      setCartMessage({ type: 'success', text: 'Produk berhasil masuk ke keranjang.' })
+      setNotice({
+        type: 'success',
+        text: `${amount} produk berhasil masuk ke keranjang.`,
+      })
     } catch (err) {
-      setCartMessage({ type: 'error', text: describeError(err) })
+      setNotice({ type: 'error', text: describeError(err) })
     } finally {
       setAdding(false)
     }
   }
 
+  async function handleReviewCreated() {
+    // Beri tahu App agar /catalog di-fetch ulang; kartu & hero ikut ter-update.
+    onReviewChanged?.(productId)
+    try {
+      const fresh = await getProductReviews(productId)
+      setReviewOverride({ productId, payload: fresh })
+      setNotice({ type: 'success', text: 'Ulasan tersimpan. Rating produk diperbarui.' })
+    } catch (err) {
+      setNotice({ type: 'error', text: describeError(err) })
+    }
+  }
+
   return (
     <section className="detail-page">
-      <Link className="back-link" to="/"><span aria-hidden="true">←</span> Kembali ke produk</Link>
+      <Link className="back-link" to="/">
+        <span aria-hidden="true">←</span> Kembali ke produk
+      </Link>
+
       <AsyncView
         loading={loading}
         error={error}
@@ -61,114 +111,165 @@ export default function ProductDetailPage({ userId, onCartAdded }) {
           </div>
         }
       >
-        {data && (
+        {product && (
           <>
             <div className="detail-layout">
-              <div className="detail-visual" aria-hidden="true">
-                <span className="visual-label">PILIHAN TOKO</span>
-                <svg viewBox="0 0 180 180" fill="none">
-                  <path d="M31 63h118l-9.5 91h-99L31 63Z" />
-                  <path d="M63 68V49a27 27 0 0 1 54 0v19" />
-                  <path d="M67 98v2M113 98v2" />
-                </svg>
-                <span className="visual-caption">Pilihan berkualitas,<br />untuk keseharianmu.</span>
+              <div className="detail-visual">
+                <ProductImage
+                  key={`detail:${product.id}`}
+                  product={product}
+                  alt={`Foto ${product.name}`}
+                  className="detail-product-image"
+                  emptyLabel="Belum ada foto produk"
+                  emptyIcon={ImageOff}
+                />
               </div>
+
               <div className="detail-info">
-                <div className="service-badges">
-                  <span className="service-pill"><span /> Layanan: product-service</span>
-                  <span className={`stock-pill ${data.product.stock > 0 ? 'is-available' : 'is-sold-out'}`}>
-                    {data.product.stock > 0 ? 'Tersedia' : 'Stok habis'}
+                <div className="detail-badges">
+                  <span className="detail-badge category">{category}</span>
+                  <span className={`stock-pill ${stock > 0 ? 'is-available' : 'is-sold-out'}`}>
+                    {stock > 0 ? `Tersedia · Stok: ${stock}` : 'Stok habis'}
                   </span>
                 </div>
-                <h1>{data.product.name}</h1>
-                <p className="detail-description">{data.product.description}</p>
+
+                <h1>{product.name}</h1>
+                <p className="detail-description">{product.description}</p>
+
                 <div className="detail-rating">
-                  {data.reviews ? (
-                    <StarRating
-                      average={data.reviews.summary.average_rating}
-                      total={data.reviews.summary.total_reviews}
-                    />
-                  ) : (
-                    <span className="muted">Rating belum tersedia</span>
-                  )}
+                  <StarRating summary={reviews ?? product} />
                 </div>
+
                 <div className="detail-price-block">
                   <span className="price-label">Harga</span>
-                  <p className="price detail-price">{formatRupiah(data.product.price)}</p>
-                  <p className="stock-copy">{data.product.stock} produk tersedia</p>
+                  <p className="price detail-price">{formatRupiah(product.price)}</p>
+                  <p className="stock-copy">{stock} produk tersedia</p>
                 </div>
+
                 <div className="actions">
-                  <label className="quantity-control">
+                  <div className="quantity-control">
                     <span>Jumlah</span>
-                    <input
-                      type="number"
-                      min="1"
-                      max={data.product.stock || undefined}
-                      value={quantity}
-                      aria-label="Jumlah"
-                      onChange={(e) => setQuantity(e.target.value)}
-                    />
-                  </label>
+                    <div className="quantity-stepper" role="group" aria-label="Jumlah pembelian">
+                      <button
+                        type="button"
+                        aria-label="Kurangi jumlah"
+                        disabled={quantity <= 1}
+                        onClick={() => changeQuantity((value) => Math.max(1, value - 1))}
+                      >
+                        <Minus size={16} aria-hidden="true" />
+                      </button>
+                      <output aria-live="polite">{quantity}</output>
+                      <button
+                        type="button"
+                        aria-label="Tambah jumlah"
+                        disabled={stock <= 0 || quantity >= stock}
+                        onClick={() => changeQuantity((value) => Math.min(stock, value + 1))}
+                      >
+                        <Plus size={16} aria-hidden="true" />
+                      </button>
+                    </div>
+                  </div>
+
                   <button
                     className="button-primary add-button"
                     type="button"
-                    disabled={adding || data.product.stock <= 0}
+                    disabled={adding || stock <= 0}
                     onClick={handleAddToCart}
                   >
-                    {adding ? <><span className="button-spinner" /> Menambahkan...</> : 'Masukkan ke keranjang'}
+                    {adding ? (
+                      <>
+                        <span className="button-spinner" /> Menambahkan...
+                      </>
+                    ) : (
+                      'Masukkan ke keranjang'
+                    )}
                   </button>
                 </div>
+
                 <div className="detail-note">
                   <span aria-hidden="true">✓</span> Transaksi nyaman, pilihan lebih mudah
                 </div>
               </div>
             </div>
 
-            <section className="reviews-section">
+            <section className="reviews-section" aria-labelledby="reviews-title">
               <div className="section-heading">
                 <div>
                   <p className="eyebrow">DARI KOMUNITAS</p>
-                  <h2>Ulasan &amp; Penilaian</h2>
+                  <h2 id="reviews-title">Ulasan &amp; Penilaian</h2>
                 </div>
-                {data.reviews && <span className="review-count">{data.reviews.summary.total_reviews} ulasan</span>}
+                <span className="review-count">{rating.total} ulasan</span>
               </div>
-              {data.reviews ? (
-                data.reviews.reviews.length ? (
-                  <ul className="reviews">
-                    {data.reviews.reviews.map((review) => (
-                      <li key={review.id}>
-                        <div className="review-item-heading">
-                          <StarRating average={review.rating} total={1} compact />
-                          <small className="muted">
-                            User {review.user_id} · {new Date(review.created_at).toLocaleDateString('id-ID')}
-                          </small>
-                        </div>
-                        <p>{review.comment || <em className="muted">Tanpa komentar</em>}</p>
-                      </li>
-                    ))}
-                  </ul>
-                ) : (
-                  <div className="review-empty">
-                    <span className="review-empty-icon" aria-hidden="true">✳</span>
-                    <div><strong>Jadilah yang pertama memberi ulasan</strong><p className="muted">Bagikan pengalamanmu untuk membantu pembeli lain.</p></div>
+
+              <div className="reviews-grid">
+                <div className="reviews-summary-column">
+                  <div className="rating-summary-card">
+                    <div className="rating-score" aria-label={`Rating ${formatRating(rating.average)} dari 5`}>
+                      <strong>{formatRating(rating.average)}</strong>
+                      <span>/ 5</span>
+                    </div>
+                    <div className="rating-summary-copy">
+                      <StarRating summary={reviews ?? product} />
+                      <p className="muted">
+                        Berdasarkan {rating.total} ulasan pembeli
+                      </p>
+                    </div>
                   </div>
-                )
-              ) : (
-                <div className="review-unavailable" role="status">
-                  <span className="review-unavailable-icon" aria-hidden="true">i</span>
-                  <div><strong>Ulasan sedang tidak tersedia</strong><p>Kamu tetap dapat melihat produk. Silakan coba lagi nanti.</p></div>
+
+                  {reviewList.length ? (
+                    <ul className="reviews">
+                      {reviewList.map((review) => (
+                        <li className="review-card" key={review.id}>
+                          <div className="review-card-head">
+                            <span className="review-avatar" aria-hidden="true">
+                              U{review.user_id}
+                            </span>
+                            <div className="review-author">
+                              <strong>User {review.user_id}</strong>
+                              <small>
+                                {new Date(review.created_at).toLocaleDateString('id-ID', {
+                                  day: 'numeric',
+                                  month: 'short',
+                                  year: 'numeric',
+                                })}
+                              </small>
+                            </div>
+                            <StarRating average={review.rating} total={1} compact />
+                          </div>
+                          <p>{review.comment || <em className="muted">Tanpa komentar</em>}</p>
+                        </li>
+                      ))}
+                    </ul>
+                  ) : (
+                    <div className="review-empty">
+                      <span className="review-empty-icon" aria-hidden="true">✳</span>
+                      <div>
+                        <strong>Jadilah yang pertama memberi ulasan</strong>
+                        <p className="muted">Bagikan pengalamanmu untuk membantu pembeli lain.</p>
+                      </div>
+                    </div>
+                  )}
                 </div>
-              )}
-              <ReviewForm productId={Number(id)} userId={userId} onCreated={reload} />
+
+                <aside className="reviews-form-column" aria-label="Tulis ulasan">
+                  <ReviewForm productId={productId} userId={userId} onCreated={handleReviewCreated} />
+                </aside>
+              </div>
             </section>
           </>
         )}
       </AsyncView>
-      {cartMessage && (
-        <div className={`toast toast-${cartMessage.type}`} role={cartMessage.type === 'error' ? 'alert' : 'status'}>
-          <span className="toast-icon" aria-hidden="true">{cartMessage.type === 'success' ? '✓' : '!'}</span>
-          <span>{cartMessage.text}</span>
-          <button type="button" aria-label="Tutup notifikasi" onClick={() => setCartMessage(null)}>×</button>
+
+      {notice && (
+        <div
+          className={`toast toast-${notice.type}`}
+          role={notice.type === 'error' ? 'alert' : 'status'}
+        >
+          <span className="toast-icon" aria-hidden="true">{notice.type === 'success' ? '✓' : '!'}</span>
+          <span>{notice.text}</span>
+          <button type="button" aria-label="Tutup notifikasi" onClick={() => setNotice(null)}>
+            ×
+          </button>
         </div>
       )}
     </section>

@@ -3,7 +3,7 @@
 // Pencarian real-time tetap di navbar; data tetap dari product-service + review-service.
 
 import { useEffect, useMemo, useState } from 'react'
-import { useLocation, useSearchParams } from 'react-router-dom'
+import { useLocation, useNavigate, useSearchParams } from 'react-router-dom'
 import { SearchX } from 'lucide-react'
 import { getProductsWithRating } from '../api/aggregate'
 import AsyncView from '../components/AsyncView'
@@ -12,6 +12,7 @@ import ProductCard from '../components/ProductCard'
 import TrustBar from '../components/TrustBar'
 import { useAsync } from '../hooks/useAsync'
 import { CATEGORY_FILTERS, getProductCategory } from '../utils/productCatalog'
+import { getRatingSummary } from '../utils/rating'
 
 const SORT_OPTIONS = [
   { value: 'relevance', label: 'Paling Sesuai' },
@@ -24,10 +25,13 @@ function scrollToCatalog() {
   document.getElementById('katalog')?.scrollIntoView({ behavior: 'smooth', block: 'start' })
 }
 
-export default function ProductListPage({ userId, query, onQueryChange, onCartAdded }) {
-  const { loading, data, error, reload } = useAsync(getProductsWithRating)
+export default function ProductListPage({ userId, query, onQueryChange, onCartAdded, catalogRevision = 0 }) {
+  // catalogRevision naik setiap kali review baru disimpan di halaman detail.
+  // Dengan begitu kartu dan hero selalu memakai ringkasan rating terbaru.
+  const { loading, data, error, reload } = useAsync(getProductsWithRating, [catalogRevision])
   const [searchParams, setSearchParams] = useSearchParams()
   const location = useLocation()
+  const navigate = useNavigate()
 
   const [availability, setAvailability] = useState('all')
   const [sort, setSort] = useState('relevance')
@@ -43,6 +47,19 @@ export default function ProductListPage({ userId, query, onQueryChange, onCartAd
     const extra = [...new Set(data.map(getProductCategory))]
       .filter((item) => !CATEGORY_FILTERS.includes(item))
     return [...CATEGORY_FILTERS, ...extra]
+  }, [data])
+
+  // Produk paling populer: rating tertinggi, lalu jumlah ulasan terbanyak.
+  // Tie-break memakai id agar hasilnya stabil walau semua produk belum punya ulasan.
+  const featuredProduct = useMemo(() => {
+    if (!data?.length) return null
+    return [...data].sort((a, b) => {
+      const ratingA = getRatingSummary(a)
+      const ratingB = getRatingSummary(b)
+      const ratingDiff = ratingB.average - ratingA.average
+      if (ratingDiff) return ratingDiff
+      return ratingB.total - ratingA.total || a.id - b.id
+    })[0]
   }, [data])
 
   const activeCategory = categories.includes(requestedCategory) ? requestedCategory : 'Semua'
@@ -86,7 +103,7 @@ export default function ProductListPage({ userId, query, onQueryChange, onCartAd
       sorted.sort((a, b) => Number(b.price) - Number(a.price) || a.id - b.id)
     } else if (sort === 'rating') {
       sorted.sort((a, b) =>
-        (Number(b.rating?.average_rating) || 0) - (Number(a.rating?.average_rating) || 0) || a.id - b.id
+        getRatingSummary(b).average - getRatingSummary(a).average || a.id - b.id
       )
     }
     return sorted
@@ -100,16 +117,16 @@ export default function ProductListPage({ userId, query, onQueryChange, onCartAd
   }
 
   function showFeatured() {
-    onQueryChange('')
-    clearCategory()
-    setAvailability('all')
-    setSort('rating')
-    scrollToCatalog()
+    if (!featuredProduct) {
+      scrollToCatalog()
+      return
+    }
+    navigate(`/products/${featuredProduct.id}`)
   }
 
   return (
     <>
-      <HeroBanner onShopNow={scrollToCatalog} onFeatured={showFeatured} />
+      <HeroBanner product={featuredProduct} onShopNow={scrollToCatalog} onFeatured={showFeatured} />
       <TrustBar />
 
       <section className="catalog-page" id="katalog">

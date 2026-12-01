@@ -9,8 +9,8 @@ const CATEGORIES = CATEGORY_FILTERS.filter((item) => item !== 'Semua')
 
 export default function StoreFooter() {
   return (
-    <footer className="store-footer border-t border-stone-200 bg-white">
-      <div className="footer-inner mx-auto max-w-7xl">
+    <footer className="store-footer">
+      <div className="footer-inner">
         <div className="footer-brand">
           <Link className="brand" to="/">
             <span className="brand-mark" aria-hidden="true">T</span>
@@ -43,7 +43,7 @@ export default function StoreFooter() {
         </nav>
       </div>
 
-      <div className="footer-bottom mx-auto max-w-7xl">
+      <div className="footer-bottom">
         <span>© {new Date().getFullYear()} Toko Online Syaiful. Seluruh hak dilindungi.</span>
         <span>Dibuat untuk belanja yang lebih sederhana.</span>
       </div>
