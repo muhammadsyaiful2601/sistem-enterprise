@@ -136,31 +136,56 @@
   pointer-events: none;
 }
 
-/* Elemen keranjang: pegangan di atas badan dan roda di bawah badan. */
-.folder-cart-svg {
+/* Bibir keranjang: bibir atas yang sedikit lebih lebar dari badan, dengan
+   aksen highlight halus (#264E3A) agar kartu terlihat menyembul dari mulut. */
+.folder-basket-rim {
   position: absolute;
-  left: 0;
-  top: 0;
-  overflow: visible;
+  z-index: 30;
+  top: var(--folder-tab-h);
+  left: calc(-9px * var(--folder-scale));
+  width: calc(var(--folder-w) + 18px * var(--folder-scale));
+  height: calc(14px * var(--folder-scale));
+  border-radius: calc(7px * var(--folder-scale));
+  background: #264e3a;
+  box-shadow:
+    inset 0 calc(2px * var(--folder-scale)) 0 rgba(255, 255, 255, 0.16),
+    0 calc(2px * var(--folder-scale)) calc(6px * var(--folder-scale)) rgba(0, 0, 0, 0.22);
   pointer-events: none;
 }
 
-.folder-cart-handle path {
-  fill: none;
-  stroke: var(--folder-front-top);
-  stroke-width: calc(6.5px * var(--folder-scale));
-  stroke-linecap: round;
-  stroke-linejoin: round;
+/* Badge label pada badan depan keranjang (bagian bawah). */
+.folder-basket-badge {
+  position: absolute;
+  left: 50%;
+  bottom: calc(12px * var(--folder-scale));
+  display: inline-flex;
+  align-items: center;
+  padding: calc(5px * var(--folder-scale)) calc(12px * var(--folder-scale));
+  border: 1px solid rgba(255, 255, 255, 0.24);
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.14);
+  color: #ffffff;
+  font-size: calc(11px * var(--folder-scale));
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  line-height: 1;
+  white-space: nowrap;
+  transform: translateX(-50%);
+  pointer-events: none;
 }
 
-.folder-cart-wheels .wheel-tyre {
-  fill: var(--folder-base);
-  stroke: rgba(0, 0, 0, 0.3);
-  stroke-width: calc(1.5px * var(--folder-scale));
-}
-
-.folder-cart-wheels .wheel-hub {
-  fill: rgba(255, 255, 255, 0.26);
+/* Tekstur kisi-kisi (slats) halus pada badan depan keranjang. */
+.folder-front .folder-face-outer::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: repeating-linear-gradient(
+    90deg,
+    rgba(255, 255, 255, 0.12) 0 calc(1px * var(--folder-scale)),
+    transparent calc(1px * var(--folder-scale)) calc(9px * var(--folder-scale))
+  );
+  pointer-events: none;
 }
 
 .folder-item {

@@ -11,8 +11,10 @@ import HeroBanner from '../components/HeroBanner'
 import ProductCard from '../components/ProductCard'
 import TrustBar from '../components/TrustBar'
 import { useAsync } from '../hooks/useAsync'
+import { useVisiblePolling } from '../hooks/useVisiblePolling'
 import { CATEGORY_FILTERS, getProductCategory } from '../utils/productCatalog'
 import { getRatingSummary } from '../utils/rating'
+import { describeError } from '../utils/format'
 
 const SORT_OPTIONS = [
   { value: 'relevance', label: 'Paling Sesuai' },
@@ -28,7 +30,8 @@ function scrollToCatalog() {
 export default function ProductListPage({ userId, query, onQueryChange, onCartAdded, catalogRevision = 0 }) {
   // catalogRevision naik setiap kali review baru disimpan di halaman detail.
   // Dengan begitu kartu dan hero selalu memakai ringkasan rating terbaru.
-  const { loading, data, error, reload } = useAsync(getProductsWithRating, [catalogRevision])
+  const { loading, data, error, reload, refresh } = useAsync(getProductsWithRating, [catalogRevision])
+  useVisiblePolling(refresh)
   const [searchParams, setSearchParams] = useSearchParams()
   const location = useLocation()
   const navigate = useNavigate()
@@ -179,7 +182,7 @@ export default function ProductListPage({ userId, query, onQueryChange, onCartAd
 
         <AsyncView
           loading={loading}
-          error={error}
+          error={data ? null : error}
           onRetry={reload}
           loadingContent={
             <div className="grid" role="status" aria-label="Memuat produk">
@@ -196,6 +199,11 @@ export default function ProductListPage({ userId, query, onQueryChange, onCartAd
             </div>
           }
         >
+          {data && error && (
+            <p className="alert alert-error" role="alert">
+              Gagal memperbarui katalog: {describeError(error)}. Data terakhir tetap ditampilkan.
+            </p>
+          )}
           {products.length ? (
             <div className="grid">
               {products.map((product) => (
@@ -204,6 +212,7 @@ export default function ProductListPage({ userId, query, onQueryChange, onCartAd
                   product={product}
                   userId={userId}
                   onCartAdded={onCartAdded}
+                  onProductChanged={reload}
                 />
               ))}
             </div>

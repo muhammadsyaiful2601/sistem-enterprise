@@ -1,7 +1,9 @@
-// Gateway API Gateway — memproksi permintaan client ke microservice yang sesuai
-import express from 'express'
 import cors from 'cors'
-import { createProxyMiddleware } from 'http-proxy-middleware'
+import express from 'express'
+import { rateLimit } from 'express-rate-limit'
+import { createProxyMiddleware, fixRequestBody } from 'http-proxy-middleware'
+import { authenticate, login, rejectUnauthenticated } from './auth.js'
+import { authorize } from './policy.js'
 
 const PORT = process.env.PORT ?? 8080
 const PRODUCT_URL = process.env.PRODUCT_URL ?? 'http://localhost:3000'
@@ -10,78 +12,96 @@ const REVIEW_URL = process.env.REVIEW_URL ?? 'http://localhost:3002'
 const ORDER_URL = process.env.ORDER_URL ?? 'http://localhost:3003'
 
 const app = express()
-app.set('json spaces', 2)
+
 app.use(cors())
 
-app.get('/health', (_req, res) => {
-  res.json({ status: 'ok', service: 'api-gateway' })
+app.get('/health', (req, res) => {
+  res.json({ status: 'ok' })
 })
 
-app.get('/catalog', async (_req, res) => {
-  let productResponse
+// Login dan profil dijawab oleh gateway sendiri, bukan diteruskan ke service.
+const loginLimiter = rateLimit({
+  windowMs: 60 * 1000,
+  limit: Number(process.env.LOGIN_LIMIT ?? 10),
+  standardHeaders: 'draft-7',
+  legacyHeaders: false,
+  message: { message: 'Terlalu banyak percobaan login, coba lagi sebentar lagi' },
+})
+
+app.post('/auth/login', loginLimiter, express.json(), login)
+
+app.get('/auth/me', authenticate, (req, res) => {
+  if (!req.user) return rejectUnauthenticated(req, res)
+  res.json({ message: 'Berhasil mengambil profil', data: req.user })
+})
+
+// Semua request lainnya: baca token, lalu periksa aturan akses.
+app.use(authenticate)
+app.use(authorize)
+
+app.get('/catalog', async (req, res) => {
+  let productPayload
 
   try {
-    productResponse = await fetch(`${PRODUCT_URL}/products`)
-  } catch (error) {
-    console.error('Product service tidak dapat dihubungi:', error)
-    return res.status(503).json({
-      message: 'Product service tidak dapat dihubungi, coba lagi nanti',
+    const response = await fetch(`${PRODUCT_URL}/products`, {
+      signal: AbortSignal.timeout(5000),
     })
-  }
 
-  if (!productResponse.ok) {
-    return res.status(502).json({
-      message: 'Product service mengembalikan error',
-    })
-  }
-
-  let products
-  try {
-    const productPayload = await productResponse.json()
-    if (!Array.isArray(productPayload.data)) {
-      return res.status(502).json({
-        message: 'Product service mengembalikan data yang tidak valid',
-      })
+    if (!response.ok) {
+      console.error(`Product Service gagal mengambil katalog: HTTP ${response.status}`)
+      return res.status(502).json({ message: 'Gagal mengambil katalog produk' })
     }
-    products = productPayload.data
+
+    productPayload = await response.json()
+    if (!Array.isArray(productPayload?.data)) {
+      console.error('Product Service mengembalikan format katalog yang tidak valid')
+      return res.status(502).json({ message: 'Respons katalog produk tidak valid' })
+    }
   } catch (error) {
-    console.error('Respons product service tidak valid:', error)
-    return res.status(502).json({
-      message: 'Product service mengembalikan data yang tidak valid',
+    console.error('Gagal terhubung ke Product Service:', error)
+    return res.status(error.name === 'TimeoutError' ? 504 : 502).json({
+      message: 'Tidak dapat mengambil katalog produk',
     })
   }
 
-  const catalog = await Promise.all(
-    products.map(async (product) => {
+  const products = await Promise.all(
+    productPayload.data.map(async (product) => {
       try {
-        const reviewResponse = await fetch(
-          `${REVIEW_URL}/reviews/product/${product.id}`,
-        )
-        if (!reviewResponse.ok) {
-          console.warn(
-            `Review service mengembalikan HTTP ${reviewResponse.status} untuk produk ${product.id}`,
-          )
-          return { ...product, rating: null }
+        const response = await fetch(`${REVIEW_URL}/reviews/product/${product.id}`, {
+          signal: AbortSignal.timeout(5000),
+        })
+
+        if (!response.ok) {
+          throw new Error(`Review Service merespons dengan status ${response.status}`)
         }
 
-        const reviewPayload = await reviewResponse.json()
-        const summary = reviewPayload?.data?.summary
-        return {
-          ...product,
-          rating: summary?.total_reviews > 0 ? summary : null,
-        }
+        const reviewPayload = await response.json()
+        return { ...product, rating: reviewPayload?.data?.summary ?? null }
       } catch (error) {
-        console.warn(
-          `Rating produk ${product.id} tidak dapat diambil:`,
-          error,
-        )
+        console.error(`Gagal mengambil rating produk ${product.id}:`, error)
         return { ...product, rating: null }
       }
     }),
   )
 
-  return res.json({ message: 'Berhasil mengambil katalog', data: catalog })
+  res.json({ message: 'Berhasil mengambil katalog produk', data: products })
 })
+
+// Sebelum diteruskan, buang header identitas dari client, lalu isi dengan
+// identitas yang sudah diverifikasi gateway.
+function forwardIdentity(proxyReq, req) {
+  proxyReq.removeHeader('authorization')
+  proxyReq.removeHeader('x-user-id')
+  proxyReq.removeHeader('x-user-role')
+
+  if (req.user) {
+    proxyReq.setHeader('X-User-Id', String(req.user.id))
+    proxyReq.setHeader('X-User-Role', req.user.role)
+  }
+
+  // Kalau body sudah dibaca gateway, kirim ulang ke service.
+  fixRequestBody(proxyReq, req)
+}
 
 const routes = {
   '/products': PRODUCT_URL,
@@ -95,17 +115,26 @@ for (const [path, target] of Object.entries(routes)) {
     createProxyMiddleware({
       target,
       changeOrigin: true,
-      pathFilter: (pathname) => pathname === path || pathname.startsWith(`${path}/`),
+      pathFilter: path,
+      on: { proxyReq: forwardIdentity },
     }),
   )
 }
+
+app.use((error, req, res, next) => {
+  if (error.type === 'entity.parse.failed') {
+    return res.status(400).json({ message: 'Body request harus berupa JSON yang valid' })
+  }
+
+  console.error(error)
+  res.status(500).json({ message: 'Terjadi kesalahan di gateway' })
+})
 
 app.listen(PORT, (error) => {
   if (error) {
     console.error(`Gateway gagal berjalan: ${error.message}`)
     process.exit(1)
   }
+
   console.log(`Gateway di http://localhost:${PORT}`)
 })
-
-export default app

@@ -5,6 +5,7 @@ namespace App\Services;
 use App\Exceptions\BusinessRuleException;
 use App\Exceptions\NotFoundException;
 use App\Models\Order;
+use Illuminate\Auth\Access\AuthorizationException;
 
 class OrderQueryService
 {
@@ -18,13 +19,15 @@ class OrderQueryService
     }
 
     // Mengambil detail pesanan berdasarkan ID
-    public function getOrderById($id)
+    public function getOrderById($id, int $userId, bool $isAdmin = false)
     {
         $order = Order::with('orderItems')->find($id);
 
         if (!$order) {
             throw new NotFoundException("Pesanan dengan id {$id} tidak ditemukan");
         }
+
+        $this->ensureOwner($order, $userId, $isAdmin);
 
         return $order;
     }
@@ -56,13 +59,15 @@ class OrderQueryService
     }
 
     // Simulasi pembayaran pesanan
-    public function payOrder($id)
+    public function payOrder($id, int $userId, bool $isAdmin = false)
     {
         $order = Order::with('orderItems')->find($id);
 
         if (!$order) {
             throw new NotFoundException("Pesanan dengan id {$id} tidak ditemukan");
         }
+
+        $this->ensureOwner($order, $userId, $isAdmin);
 
         if ($order->status !== 'PENDING') {
             throw new BusinessRuleException("Pesanan berstatus {$order->status}, hanya pesanan PENDING yang dapat dibayar");
@@ -72,5 +77,12 @@ class OrderQueryService
         $order->update(['status' => 'PAID']);
 
         return $order->fresh('orderItems');
+    }
+
+    private function ensureOwner(Order $order, int $userId, bool $isAdmin): void
+    {
+        if (!$isAdmin && (int) $order->user_id !== $userId) {
+            throw new AuthorizationException('Kamu tidak boleh mengakses pesanan milik user lain');
+        }
     }
 }

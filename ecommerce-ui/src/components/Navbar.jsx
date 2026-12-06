@@ -1,40 +1,35 @@
 // src/components/Navbar.jsx
 // Navbar sticky: brand, pencarian real-time, navigasi, badge keranjang, dan profil user.
 
-import { useEffect, useRef, useState } from 'react'
+import { useEffect } from 'react'
 import { NavLink, useLocation, useNavigate } from 'react-router-dom'
+import { useAuth } from '../auth/AuthContext'
 import {
-  Check,
-  ChevronDown,
   ClipboardList,
   Compass,
+  LogIn,
   Search,
   ShoppingCart,
-  UserRound,
 } from 'lucide-react'
 import { getCart } from '../api/cartApi'
 import { useAsync } from '../hooks/useAsync'
 
-const USERS = [1, 2, 3, 4, 5]
-
-export default function Navbar({ userId, onUserChange, query, onQueryChange, cartRevision }) {
-  const [profileOpen, setProfileOpen] = useState(false)
-  const profileRef = useRef(null)
+export default function Navbar({ userId, onUserIdSync, query, onQueryChange, cartRevision }) {
   const location = useLocation()
   const navigate = useNavigate()
-  const { data: cart } = useAsync(() => getCart(userId), [userId, cartRevision])
+  const { user, ready, logout } = useAuth()
+  const { data: cart } = useAsync(
+    () => (ready && user ? getCart(user.id) : Promise.resolve(null)),
+    [ready, user?.id, cartRevision],
+  )
 
-  const cartCount = cart?.items?.reduce((total, item) => total + item.quantity, 0) || 0
+  const cartCount = user
+    ? cart?.items?.reduce((total, item) => total + item.quantity, 0) || 0
+    : 0
 
   useEffect(() => {
-    function handleOutsideClick(event) {
-      if (profileRef.current && !profileRef.current.contains(event.target)) {
-        setProfileOpen(false)
-      }
-    }
-    document.addEventListener('mousedown', handleOutsideClick)
-    return () => document.removeEventListener('mousedown', handleOutsideClick)
-  }, [])
+    if (user && userId !== user.id) onUserIdSync(user.id)
+  }, [user, userId, onUserIdSync])
 
   function handleSearch(event) {
     onQueryChange(event.target.value)
@@ -88,39 +83,24 @@ export default function Navbar({ userId, onUserChange, query, onQueryChange, car
             <span className="nav-label">Pesanan</span>
           </NavLink>
 
-          <div className="profile-menu" ref={profileRef}>
-            <button
-              className="profile-trigger"
-              type="button"
-              aria-haspopup="menu"
-              aria-expanded={profileOpen}
-              onClick={() => setProfileOpen((open) => !open)}
+          {user ? (
+            <div className="navbar-session">
+              <span>
+                {user.name}
+                {user.role === 'admin' && ' (admin)'}
+              </span>
+              <button type="button" onClick={logout}>Keluar</button>
+            </div>
+          ) : (
+            <NavLink
+              className={({ isActive }) => `nav-link navbar-auth${isActive ? ' is-active' : ''}`}
+              to="/login"
+              aria-label="Masuk"
             >
-              <span className="user-avatar" aria-hidden="true"><UserRound /></span>
-              <span className="profile-name">User {userId}</span>
-              <ChevronDown aria-hidden="true" />
-            </button>
-            {profileOpen && (
-              <div className="profile-dropdown" role="menu" aria-label="Pilih user">
-                <p className="profile-dropdown-label">Pilih user</p>
-                {USERS.map((id) => (
-                  <button
-                    className={`profile-option${id === userId ? ' is-active' : ''}`}
-                    key={id}
-                    type="button"
-                    role="menuitem"
-                    onClick={() => {
-                      onUserChange(id)
-                      setProfileOpen(false)
-                    }}
-                  >
-                    User {id}
-                    {id === userId && <Check aria-hidden="true" />}
-                  </button>
-                ))}
-              </div>
-            )}
-          </div>
+              <LogIn aria-hidden="true" />
+              <span>Masuk</span>
+            </NavLink>
+          )}
         </div>
       </nav>
     </header>

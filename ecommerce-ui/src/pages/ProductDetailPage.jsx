@@ -13,6 +13,7 @@ import ProductImage from '../components/ProductImage'
 import ReviewForm from '../components/ReviewForm'
 import StarRating from '../components/StarRating'
 import { useAsync } from '../hooks/useAsync'
+import { useVisiblePolling } from '../hooks/useVisiblePolling'
 import { describeError, formatRupiah } from '../utils/format'
 import { getProductCategory } from '../utils/productCatalog'
 import { formatRating, getRatingSummary } from '../utils/rating'
@@ -20,7 +21,8 @@ import { formatRating, getRatingSummary } from '../utils/rating'
 export default function ProductDetailPage({ userId, onCartAdded, onReviewChanged }) {
   const { id } = useParams()
   const productId = Number(id)
-  const { loading, data, error, reload } = useAsync(() => getProductDetail(id), [id])
+  const { loading, data, error, reload, refresh } = useAsync(() => getProductDetail(id), [id])
+  useVisiblePolling(refresh)
 
   const [reviewOverride, setReviewOverride] = useState(null)
   const [quantityState, setQuantityState] = useState({ key: '', value: 1 })
@@ -96,7 +98,7 @@ export default function ProductDetailPage({ userId, onCartAdded, onReviewChanged
 
       <AsyncView
         loading={loading}
-        error={error}
+        error={data ? null : error}
         onRetry={reload}
         loadingContent={
           <div className="detail-skeleton" role="status" aria-label="Memuat detail produk">
@@ -111,6 +113,11 @@ export default function ProductDetailPage({ userId, onCartAdded, onReviewChanged
           </div>
         }
       >
+        {data && error && (
+          <p className="alert alert-error" role="alert">
+            Gagal memperbarui produk: {describeError(error)}. Data terakhir tetap ditampilkan.
+          </p>
+        )}
         {product && (
           <>
             <div className="detail-layout">
@@ -252,7 +259,7 @@ export default function ProductDetailPage({ userId, onCartAdded, onReviewChanged
                 </div>
 
                 <aside className="reviews-form-column" aria-label="Tulis ulasan">
-                  <ReviewForm productId={productId} userId={userId} onCreated={handleReviewCreated} />
+                  <ReviewForm productId={productId} onCreated={handleReviewCreated} />
                 </aside>
               </div>
             </section>

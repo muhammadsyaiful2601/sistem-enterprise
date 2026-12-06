@@ -2,6 +2,7 @@
 // Pembungkus fetch yang dipakai semua client API: timeout, parsing JSON,
 // dan penyeragaman error menjadi satu bentuk (ApiError).
 
+import { tokenStore } from '../auth/tokenStore'
 const TIMEOUT_MS = 5000
 
 export class ApiError extends Error {
@@ -13,9 +14,16 @@ export class ApiError extends Error {
   }
 }
 
-export async function request(baseUrl, path, { method = 'GET', body } = {}) {
+let unauthorizedHandler = null
+
+export function setUnauthorizedHandler(handler) {
+  unauthorizedHandler = handler
+}
+
+export async function request(baseUrl, path, { method = 'GET', body, auth = true } = {}) {
   const controller = new AbortController()
   const timer = setTimeout(() => controller.abort(), TIMEOUT_MS)
+  const token = auth ? tokenStore.get() : null
 
   try {
     const response = await fetch(`${baseUrl}${path}`, {
@@ -23,6 +31,7 @@ export async function request(baseUrl, path, { method = 'GET', body } = {}) {
       headers: {
         Accept: 'application/json',
         ...(body ? { 'Content-Type': 'application/json' } : {}),
+        ...(token ? { Authorization: `Bearer ${token}` } : {}),
       },
       body: body ? JSON.stringify(body) : undefined,
       signal: controller.signal,
@@ -30,6 +39,8 @@ export async function request(baseUrl, path, { method = 'GET', body } = {}) {
 
     // Semua service membalas JSON. Jaga-jaga kalau ada balasan yang bukan JSON.
     const payload = await response.json().catch(() => null)
+
+    if (response.status === 401 && token) unauthorizedHandler?.()
 
     if (!response.ok) {
       throw new ApiError(payload?.message ?? `Permintaan gagal (${response.status})`, {
@@ -42,7 +53,7 @@ export async function request(baseUrl, path, { method = 'GET', body } = {}) {
   } catch (error) {
     if (error instanceof ApiError) throw error
     if (error.name === 'AbortError') throw new ApiError('Server terlalu lama menjawab')
-    
+
     // fetch hanya melempar error untuk kegagalan jaringan,
     // termasuk permintaan yang diblokir CORS.
     throw new ApiError('Tidak dapat terhubung ke server')

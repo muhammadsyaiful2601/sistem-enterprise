@@ -13,13 +13,13 @@ Repositori ini berisi integrasi arsitektur Microservices untuk toko online yang 
          │
          ▼
   ┌──────────────┐          HTTP GET          ┌─────────────────┐
-  │ order-service│ ─────────────────────────> │ product-service │ (Port 3000)
-  │  (Port 3003) │                            └─────────────────┘
+  │ order-service│ ─────────────────────────> │ product-service │ (Internal port 3000)
+  │ (Internal 3003)                           └─────────────────┘
   └──────┬───────┘                                     │
          │ HTTP GET/DELETE                             ▼
          ▼                                        [ MySQL DB ]
   ┌──────────────┐
-  │ cart-service │ (Port 3001)
+  │ cart-service │ (Internal port 3001)
   └──────┬───────┘
          │
          ▼
@@ -44,37 +44,46 @@ Repositori ini berisi integrasi arsitektur Microservices untuk toko online yang 
    cd <NAMA_REPO>
    ```
 
-2. Buat file `.env` di dalam folder `order-service` dari `.env.example`:
+2. Siapkan secret JWT untuk Docker Compose. Buat `.env` dari template:
+   ```bash
+   cp .env.example .env
+   ```
+   Isi `JWT_SECRET` dengan secret acak minimal 32 byte. Buat nilainya dengan:
+   ```bash
+   node -p "require('crypto').randomBytes(32).toString('hex')"
+   ```
+
+3. Buat file `.env` di dalam folder `order-service` dari `.env.example`:
    ```bash
    cp order-service/.env.example order-service/.env
    ```
 
-3. Jalankan seluruh service menggunakan Docker Compose dari root direktori:
+4. Jalankan seluruh service menggunakan Docker Compose dari root direktori:
    ```bash
    docker compose up --build -d
    ```
 
-4. Jalankan migrasi database di dalam container `order-service`:
+5. Jalankan migrasi database di dalam container `order-service`:
    ```bash
    docker compose exec order-service php artisan migrate
    ```
 
-5. Seluruh service siap diakses:
-   - **Product Service**: `http://localhost:3000`
-   - **Cart Service**: `http://localhost:3001`
-   - **Order Service**: `http://localhost:3003`
+6. Dari host, hanya gateway yang membuka port; service dan database lain hanya dapat diakses melalui jaringan internal Docker.
+   Gateway tersedia di `http://localhost:8080`.
 
 ---
 
 ## 🌐 3. Daftar Endpoint Order Service
 
+Endpoint berikut diakses melalui gateway dengan prefix `/api`.
+
 | Method | Endpoint | Fungsi | Status Sukses | Condition & Status Gagal |
 | :--- | :--- | :--- | :---: | :--- |
 | `GET` | `/api/health` | Check kesehatan service | `200` | - |
-| `POST` | `/api/orders` | Checkout pesanan dari keranjang | `201` | `422` (body invalid), `409` (keranjang kosong/stok kurang), `503` (service lain mati), `500` (error server) |
-| `GET` | `/api/orders/{id}` | Detail satu pesanan beserta item | `200` | `404` (pesanan/ID tidak valid) |
-| `GET` | `/api/orders/user/{userId}` | Daftar pesanan user (`?status=`) | `200` | `422` (status tidak valid) |
-| `PATCH` | `/api/orders/{id}/pay` | Bayar pesanan (PENDING -> PAID) | `200` | `404` (pesanan tidak ada), `409` (status bukan PENDING) |
+| `POST` | `/api/orders` | Checkout pesanan dari keranjang | `201` | `403` (user_id bukan milik token), `422` (body invalid), `409` (keranjang kosong/stok kurang), `503` (service lain mati), `500` (error server) |
+| `GET` | `/api/orders/{id}` | Detail pesanan milik user beserta item | `200` | `403` (bukan pemilik/admin), `404` (pesanan/ID tidak valid) |
+| `GET` | `/api/orders/user/{userId}` | Daftar pesanan user (`?status=`) | `200` | `403` (bukan pemilik/admin), `422` (status tidak valid) |
+| `PATCH` | `/api/orders/{id}/pay` | Bayar pesanan milik user (PENDING -> PAID) | `200` | `403` (bukan pemilik/admin), `404` (pesanan tidak ada), `409` (status bukan PENDING) |
 
 ---
 
@@ -106,17 +115,17 @@ Repositori ini berisi integrasi arsitektur Microservices untuk toko online yang 
 
 ## 🚪 6. Menjalankan dan Menguji API Gateway
 
-Gateway menjadi satu alamat masuk untuk `product-service`, `cart-service`, `review-service`, dan `order-service`.
+Gateway menjadi satu-satunya alamat masuk dari host untuk `product-service`, `cart-service`, `review-service`, dan `order-service`.
 
 | Prefix | Service tujuan |
 | :--- | :--- |
+| `/catalog` | Gabungan produk dan ringkasan rating dari Product dan Review Service |
 | `/products` | Product Service |
 | `/carts` | Cart Service |
 | `/reviews` | Review Service |
 | `/api` | Order Service |
 
-Endpoint `GET /catalog` menggabungkan daftar produk dan ringkasan rating dari Review Service.
-Produk tanpa ulasan atau dengan Review Service yang gagal tetap dikirim dengan `rating: null`.
+Endpoint `GET /catalog` tetap mengembalikan produk jika Review Service bermasalah; dalam kondisi itu nilai `rating` produk terkait menjadi `null`.
 
 Jalankan gateway beserta service dan database yang dibutuhkannya dari direktori root:
 
@@ -130,16 +139,25 @@ Pastikan container `gateway` berstatus `healthy`:
 docker compose ps
 ```
 
-Lalu uji dari PowerShell. Respons `/health` harus menunjukkan `status: ok`; empat permintaan berikut harus mendapat respons dari service tujuan:
+Login mengembalikan token JWT. Gunakan token itu untuk endpoint yang memerlukan autentikasi:
 
 ```powershell
 Invoke-RestMethod http://localhost:8080/health
 Invoke-RestMethod http://localhost:8080/catalog
 Invoke-RestMethod http://localhost:8080/products
-Invoke-RestMethod http://localhost:8080/carts/1
 Invoke-RestMethod http://localhost:8080/reviews/product/1
 Invoke-RestMethod http://localhost:8080/api/health
+
+$login = Invoke-RestMethod -Method Post `
+  -Uri http://localhost:8080/auth/login `
+  -ContentType 'application/json' `
+  -Body (@{ username = 'budi'; password = 'rahasia123' } | ConvertTo-Json)
+$headers = @{ Authorization = "Bearer $($login.data.token)" }
+Invoke-RestMethod http://localhost:8080/carts/1 -Headers $headers
 ```
+
+Semua akun demo (`budi`, `siti`, dan `admin`) memakai password `rahasia123`.
+Endpoint layanan tidak dipublikasikan langsung ke host; bila perlu menguji layanan secara terpisah, buka portnya sementara dan tutup kembali setelah pengujian.
 
 Untuk melihat log gateway jika ada permintaan yang gagal:
 
@@ -162,6 +180,5 @@ Hentikan container setelah selesai:
 docker compose down
 ```
 
-Port service tetap dibuka untuk memudahkan pengujian langsung; client dapat diarahkan ke gateway di `http://localhost:8080`.
 
 ---

@@ -3,8 +3,6 @@ services:
     build:
       context: ./product-service
       dockerfile: Dockerfile
-    ports:
-      - "3000:3000"
     environment:
       - DB_HOST=product-db
       - DB_USER=appuser
@@ -24,8 +22,6 @@ services:
     build:
       context: ./cart-service
       dockerfile: Dockerfile
-    ports:
-      - "3001:3001"
     environment:
       APP_ENV: local
       APP_DEBUG: "true"
@@ -52,8 +48,6 @@ services:
     build:
       context: ./order-service
       dockerfile: Dockerfile
-    ports:
-      - "3003:3003"
     environment:
       APP_ENV: local
       APP_DEBUG: "true"
@@ -116,8 +110,6 @@ services:
       MYSQL_USER: appuser
       MYSQL_PASSWORD: password
       MYSQL_ROOT_PASSWORD: rootpassword
-    ports:
-      - "3308:3306"
     volumes:
       - order-db-data:/var/lib/mysql
     healthcheck:
@@ -128,8 +120,6 @@ services:
 
   review-service:
     build: ./review-service
-    ports:
-      - "3002:3002"
     environment:
       - HOST=0.0.0.0
       - PORT=3002
@@ -152,6 +142,7 @@ services:
       CART_URL: http://cart-service:3001
       REVIEW_URL: http://review-service:3002
       ORDER_URL: http://order-service:3003
+      JWT_SECRET: ${JWT_SECRET:?JWT_SECRET belum diisi di file .env}
     depends_on:
       - product-service
       - cart-service
@@ -168,8 +159,6 @@ services:
     environment:
       - MONGO_INITDB_ROOT_USERNAME=appuser
       - MONGO_INITDB_ROOT_PASSWORD=apppassword
-    ports:
-      - "27017:27017"
     volumes:
       - review-db-data:/data/db
     healthcheck:

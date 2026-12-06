@@ -7,7 +7,9 @@ use App\Exceptions\ProductNotFoundException;
 use App\Http\Requests\AddCartItemRequest;
 use App\Http\Requests\UpdateCartItemRequest;
 use App\Services\CartService;
+use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Http\JsonResponse;
+use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Log;
 use Throwable;
 
@@ -63,26 +65,39 @@ class CartController extends Controller
     public function update(UpdateCartItemRequest $request, int $id): JsonResponse
     {
         try {
-            $item = $this->cartService->updateQuantity($id, $request->validated()['quantity']);
+            $item = $this->cartService->updateQuantity(
+                $id,
+                $request->validated()['quantity'],
+                (int) $request->header('X-User-Id'),
+                $request->header('X-User-Role') === 'admin',
+            );
 
             return response()->json(['message' => 'Jumlah item berhasil diperbarui', 'data' => $item]);
         } catch (CartItemNotFoundException $e) {
             // Error yang sudah diduga: balas 404, tidak perlu dicatat sebagai error.
             return response()->json(['message' => $e->getMessage()], 404);
+        } catch (AuthorizationException $e) {
+            return response()->json(['message' => $e->getMessage()], 403);
         } catch (Throwable $e) {
             return $this->errorResponse($e, 'memperbarui item');
         }
     }
 
     // DELETE /carts/items/{id}
-    public function destroy(int $id): JsonResponse
+    public function destroy(Request $request, int $id): JsonResponse
     {
         try {
-            $this->cartService->removeItem($id);
+            $this->cartService->removeItem(
+                $id,
+                (int) $request->header('X-User-Id'),
+                $request->header('X-User-Role') === 'admin',
+            );
 
             return response()->json(['message' => 'Item berhasil dihapus dari keranjang']);
         } catch (CartItemNotFoundException $e) {
             return response()->json(['message' => $e->getMessage()], 404);
+        } catch (AuthorizationException $e) {
+            return response()->json(['message' => $e->getMessage()], 403);
         } catch (Throwable $e) {
             return $this->errorResponse($e, 'menghapus item');
         }

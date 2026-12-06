@@ -312,8 +312,9 @@ textarea:focus-visible {
   border-radius: 14px;
   box-shadow: var(--shadow);
   cursor: pointer;
-  transition: border-color 0.18s, transform 0.18s, box-shadow 0.18s;
-  margin-top: 1rem;
+  transition: border-color 0.18s, background 0.18s, transform 0.18s, box-shadow 0.18s;
+  /* Jarak antara dasar keranjang dan tempat sampah. */
+  margin-top: 28px;
   width: fit-content;
 }
 
@@ -323,14 +324,33 @@ textarea:focus-visible {
   box-shadow: 0 16px 40px rgba(32, 35, 31, 0.1);
 }
 
+/* Efek aktif ketika kartu diseret ke atas tempat sampah. */
+.trash-zone-below.is-active {
+  border-color: #ef4444;
+  background: #fef2f2;
+  transform: scale(1.06);
+  box-shadow: 0 16px 40px rgba(239, 68, 68, 0.18);
+}
+
 .trash-icon {
-  font-size: 2rem;
+  width: 26px;
+  height: 26px;
+  color: var(--muted);
+  transition: color 0.18s;
+}
+
+.trash-zone-below.is-active .trash-icon {
+  color: #ef4444;
 }
 
 .trash-label {
   font-size: 0.8rem;
   font-weight: 600;
   color: var(--muted);
+}
+
+.trash-zone-below.is-active .trash-label {
+  color: #ef4444;
 }
 
 /* Summary aside */
@@ -759,18 +779,22 @@ textarea:focus-visible {
 
 /* Table delete button */
 .table-delete-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   background: none;
   border: none;
-  font-size: 1.2rem;
+  color: var(--muted);
   cursor: pointer;
-  opacity: 0.5;
-  transition: opacity 0.18s, transform 0.18s;
+  opacity: 0.6;
+  transition: opacity 0.18s, transform 0.18s, color 0.18s;
   padding: 0.25rem;
   border-radius: 6px;
 }
 
 .table-delete-btn:hover {
   opacity: 1;
+  color: var(--danger);
   transform: scale(1.15);
   background: var(--danger-soft);
 }
@@ -800,8 +824,17 @@ textarea:focus-visible {
 }
 
 .cart-confirm-icon {
-  font-size: 2.5rem;
+  display: flex;
+  align-items: center;
+  justify-content: center;
   margin-bottom: 1rem;
+  color: var(--danger);
+}
+
+.cart-confirm-icon svg {
+  width: 2.5rem;
+  height: 2.5rem;
+  stroke-width: 1.75;
 }
 
 .cart-confirm-card h3 {
@@ -876,10 +909,12 @@ textarea:focus-visible {
     padding: 0.6rem 0.5rem;
   }
 
-  /* Scale down folder on mobile */
+  /* Scale down folder on mobile — sisakan ruang vertikal supaya kartu yang
+     menyembul keluar dari mulut keranjang tidak terpotong. */
   .cart-folder-wrapper {
     width: 100%;
-    overflow: hidden;
+    overflow-x: clip;
+    overflow-y: visible;
   }
 
   .folder-root {
@@ -893,6 +928,32 @@ textarea:focus-visible {
   }
 
   .trash-zone-below {
-    margin-top: 0.5rem;
+    margin-top: 28px;
   }
+}
+
+/* Navbar user */
+.navbar .user {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+}
+
+/* Alert info */
+.alert-info {
+  background: #e0e7ff;
+  color: #3730a3;
+}
+
+/* Danger button */
+button.danger {
+  background: #b91c1c;
+  border-color: #b91c1c;
+}
+
+/* Form input */
+.form input {
+  padding: 0.4rem 0.6rem;
+  border: 1px solid var(--line);
+  border-radius: 6px;
 }

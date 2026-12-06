@@ -3,9 +3,11 @@
 // Folder interaktif (React Bits): drag & drop, klik detail, buang ke tempat sampah.
 // Tabel detail di bawah folder dengan optimistic update.
 
-import { useCallback, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
+import { Trash2 } from 'lucide-react'
 import { getCartDetail } from '../api/aggregate'
+import { getProductImageSrc } from '../utils/productImage'
 import { clearCart, removeCartItem, updateCartItem } from '../api/cartApi'
 import { createOrder } from '../api/orderApi'
 import Folder from '../components/Folder'
@@ -18,10 +20,47 @@ export default function CartPage({ userId, onCartChange }) {
   const [checkingOut, setCheckingOut] = useState(false)
   const [focusedItemId, setFocusedItemId] = useState(null)
   const [confirmDelete, setConfirmDelete] = useState(null)
-  const [isFolderOpen, setIsFolderOpen] = useState(true)
   const [localItems, setLocalItems] = useState(null)
+  const [trashActive, setTrashActive] = useState(false)
   const trashRef = useRef(null)
   const folderRef = useRef(null)
+  const folderApiRef = useRef(null)
+  const draggingRef = useRef(false)
+
+  // Sorot tempat sampah selama kartu sedang diseret ke atasnya.
+  // Logika drag Folder tidak diubah — hanya menambahkan efek visual.
+  useEffect(() => {
+    const onDown = (event) => {
+      const item =
+        event.target instanceof Element ? event.target.closest?.('[data-folder-item]') : null
+      if (item && folderRef.current?.contains(item)) draggingRef.current = true
+    }
+    const onMove = (event) => {
+      if (!draggingRef.current || !trashRef.current) return
+      const rect = trashRef.current.getBoundingClientRect()
+      const over =
+        event.clientX >= rect.left &&
+        event.clientX <= rect.right &&
+        event.clientY >= rect.top &&
+        event.clientY <= rect.bottom
+      setTrashActive((prev) => (prev === over ? prev : over))
+    }
+    const onUp = () => {
+      if (!draggingRef.current) return
+      draggingRef.current = false
+      setTrashActive(false)
+    }
+    document.addEventListener('pointerdown', onDown, true)
+    window.addEventListener('pointermove', onMove)
+    window.addEventListener('pointerup', onUp)
+    window.addEventListener('pointercancel', onUp)
+    return () => {
+      document.removeEventListener('pointerdown', onDown, true)
+      window.removeEventListener('pointermove', onMove)
+      window.removeEventListener('pointerup', onUp)
+      window.removeEventListener('pointercancel', onUp)
+    }
+  }, [])
 
   // Data server yang baru menggantikan hasil optimistic update.
   const clearLocalItems = useCallback(() => setLocalItems(null), [])
@@ -186,9 +225,9 @@ export default function CartPage({ userId, onCartChange }) {
 
   const items = effectiveData.items.map((item) => {
     const product = item.product
-    const hasImage = Boolean(product?.image) && String(product.image).trim() !== ''
     return {
-      image: hasImage ? product.image : null,
+      // Base64 dinormalkan ke data URI; placeholder seed 1x1 dianggap belum ada foto.
+      image: getProductImageSrc(product) || null,
       title: product?.name || 'Produk tidak tersedia',
       description: product
         ? `${formatRupiah(product.price)} × ${item.quantity}`
@@ -224,7 +263,8 @@ export default function CartPage({ userId, onCartChange }) {
       <div className="cart-content">
         <div className="cart-folder-wrapper" ref={folderRef}>
           <Folder
-            label="Keranjang"
+            label="Keranjang Anda"
+            apiRef={folderApiRef}
             items={items}
             mode="flap"
             variant="solid"
@@ -235,7 +275,6 @@ export default function CartPage({ userId, onCartChange }) {
             size={1.05}
             openOn="click"
             defaultOpen
-            onOpenChange={setIsFolderOpen}
             onItemClick={(item, index) => {
               const cartItem = effectiveData.items[index]
               if (cartItem) setFocusedItemId(cartItem.id)
@@ -271,15 +310,15 @@ export default function CartPage({ userId, onCartChange }) {
           />
           <div
             ref={trashRef}
-            className="trash-zone-below"
+            className={`trash-zone-below${trashActive ? ' is-active' : ''}`}
             role="button"
             aria-label="Tempat sampah — seret item ke sini untuk menghapus"
           >
-            <span className="trash-icon">🗑️</span>
+            <Trash2 className="trash-icon" aria-hidden="true" />
             <span className="trash-label">Tempat sampah</span>
           </div>
 
-          {isFolderOpen && effectiveData.items.length > 0 && (
+          {effectiveData.items.length > 0 && (
             <div className="cart-items-table">
               <table>
                 <thead>
@@ -346,7 +385,7 @@ export default function CartPage({ userId, onCartChange }) {
                           onClick={() => requestDelete(item)}
                           aria-label="Hapus item"
                         >
-                          🗑️
+                          <Trash2 size={17} aria-hidden="true" />
                         </button>
                       </td>
                     </tr>
@@ -381,9 +420,9 @@ export default function CartPage({ userId, onCartChange }) {
           <div className="cart-detail-card">
             <button type="button" className="cart-detail-close" onClick={() => setFocusedItemId(null)} aria-label="Tutup detail">✕</button>
             <div className="cart-detail-image" style={{ marginTop: '0.5rem' }}>
-              {focusedItem.product?.image ? (
+              {getProductImageSrc(focusedItem.product) ? (
                 <img
-                  src={focusedItem.product.image}
+                  src={getProductImageSrc(focusedItem.product)}
                   alt={focusedItem.product.name}
                   onError={(e) => { e.target.style.display = 'none'; }}
                 />
@@ -437,13 +476,21 @@ export default function CartPage({ userId, onCartChange }) {
       {confirmDelete && (
         <div className="cart-confirm-overlay" role="alertdialog" aria-modal="true" aria-label="Konfirmasi hapus">
           <div className="cart-confirm-card">
-            <div className="cart-confirm-icon">🗑️</div>
+            <div className="cart-confirm-icon"><Trash2 aria-hidden="true" /></div>
             <h3>Yakin ingin menghapus?</h3>
             <p className="muted">
               "{confirmDelete.product?.name || 'Produk ini'}" akan dihapus dari keranjang. Tindakan ini tidak dapat dibatalkan.
             </p>
             <div className="cart-confirm-actions">
-              <button type="button" className="button-secondary" onClick={() => setConfirmDelete(null)}>
+              <button
+                type="button"
+                className="button-secondary"
+                onClick={() => {
+                  setConfirmDelete(null)
+                  // Kartu yang sempat terseret ke tempat sampah ikut kembali.
+                  folderApiRef.current?.resetOutsideItems?.()
+                }}
+              >
                 Batal
               </button>
               <button type="button" className="button-danger" onClick={confirmDeleteAction}>

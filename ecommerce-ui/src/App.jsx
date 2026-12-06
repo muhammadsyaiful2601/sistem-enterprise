@@ -1,11 +1,14 @@
 // src/App.jsx
-// Kerangka aplikasi: navigasi, pemilih user, dan peta halaman (routes).
+// Kerangka aplikasi: navigasi, akun aktif, dan peta halaman (routes).
 
 import { lazy, Suspense, useState } from 'react'
-import { Route, Routes } from 'react-router-dom'
+import AuthProvider from './auth/AuthProvider'
+import { Route, Routes, useLocation } from 'react-router-dom'
 import Navbar from './components/Navbar'
 import ProductListPage from './pages/ProductListPage'
 import StoreFooter from './components/StoreFooter'
+import RequireAuth from './components/RequireAuth'
+import LoginPage from './pages/LoginPage'
 
 // Halaman sekunder (keranjang membawa komponen drag & drop yang berat)
 // dimuat terpisah supaya bundle awal katalog tetap ringan.
@@ -14,6 +17,7 @@ const OrdersPage = lazy(() => import('./pages/OrdersPage'))
 const ProductDetailPage = lazy(() => import('./pages/ProductDetailPage'))
 
 export default function App() {
+  const location = useLocation()
   // User aktif disimpan di localStorage supaya tidak kembali ke 1 saat halaman dimuat ulang.
   const [userId, setUserId] = useState(
     () => Number(localStorage.getItem('userId')) || 1
@@ -40,15 +44,15 @@ export default function App() {
   }
 
   return (
-    <>
+    <AuthProvider>
       <Navbar
         userId={userId}
-        onUserChange={changeUser}
+        onUserIdSync={changeUser}
         query={query}
         onQueryChange={setQuery}
         cartRevision={cartRevision}
       />
-      <main className="container">
+      <main className={location.pathname === '/login' ? 'container login-container' : 'container'}>
         <Suspense
           fallback={
             <div className="loading-state" role="status">
@@ -79,13 +83,28 @@ export default function App() {
                 />
               }
             />
-            <Route path="/cart" element={<CartPage userId={userId} onCartChange={notifyCartChanged} />} />
-            <Route path="/orders" element={<OrdersPage userId={userId} />} />
+            <Route
+              path="/cart"
+              element={
+                <RequireAuth>
+                  <CartPage userId={userId} onCartChange={notifyCartChanged} />
+                </RequireAuth>
+              }
+            />
+            <Route path="/login" element={<LoginPage />} />
+            <Route
+              path="/orders"
+              element={
+                <RequireAuth>
+                  <OrdersPage userId={userId} />
+                </RequireAuth>
+              }
+            />
             <Route path="*" element={<p>Halaman tidak ditemukan.</p>} />
           </Routes>
         </Suspense>
       </main>
       <StoreFooter />
-    </>
+    </AuthProvider>
   )
 }

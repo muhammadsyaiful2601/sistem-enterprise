@@ -94,11 +94,14 @@ function validateImage(value) {
     };
 }
 
-function validateProduct(body) {
+function validateProduct(body, { allowEmptyImage = false } = {}) {
     body = body || {};
     const { name, price, stock } = body;
     const errors = [];
-    const imageResult = validateImage(body.image);
+    const imageResult =
+        allowEmptyImage && body.image === ''
+            ? { error: null, base64: '' }
+            : validateImage(body.image);
 
     if (typeof name !== 'string' || name.trim() === '') {
         errors.push('name wajib berupa teks dan tidak boleh kosong');
@@ -178,7 +181,7 @@ async function update(req, res) {
     const id = parseId(req.params.id);
     if (!id) return res.status(400).json({ message: 'ID product tidak valid' });
 
-    const validation = validateProduct(req.body);
+    const validation = validateProduct(req.body, { allowEmptyImage: true });
     if (validation.errors.length) {
         return res.status(400).json({
             message: 'Data product tidak valid',

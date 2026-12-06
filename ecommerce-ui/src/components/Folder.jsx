@@ -164,35 +164,8 @@ const backPath = g => {
   ].join(' ');
 };
 
-// Pegangan keranjang: busur melengkung yang menempel di tepi atas badan
-// (memakai zona tinggi tab lama sehingga tinggi kotak tidak berubah).
-const handlePath = g => {
-  const { w, tabH, scale } = g;
-  const legL = w * 0.14;
-  const legR = w * 0.86;
-  const yTop = 3.5 * scale;
-  const radius = Math.min(10 * scale, (legR - legL) / 2);
-  return [
-    `M ${legL} ${tabH}`,
-    `L ${legL} ${yTop + radius}`,
-    `Q ${legL} ${yTop} ${legL + radius} ${yTop}`,
-    `L ${legR - radius} ${yTop}`,
-    `Q ${legR} ${yTop} ${legR} ${yTop + radius}`,
-    `L ${legR} ${tabH}`
-  ].join(' ');
-};
-
-// Dua roda di bawah badan keranjang (digambar di luar bounding box logika).
-const WHEEL_RADIUS = 10;
-const cartWheels = g => {
-  const { w, h, tabH, scale } = g;
-  const r = WHEEL_RADIUS * scale;
-  const cy = tabH + h + r * 0.55;
-  return [
-    { cx: w * 0.3, cy, r },
-    { cx: w * 0.7, cy, r }
-  ];
-};
+// Pegangan lama (busur di atas) dan roda dihapus: kini kontainer dibentuk
+// sepenuhnya oleh badan keranjang + bibir atas + tekstur kisi di CSS.
 
 const VERTEX = `#version 300 es
 layout(location = 0) in vec2 aCorner;
@@ -745,15 +718,64 @@ const FolderFlipCard = ({ image, title, cartItem, onContactClick }) => {
       <div className="folder-flip-scale">
         <FlipCard
           front={
+            // Kartu dikali 0.42 oleh .folder-flip-scale, jadi ukuran sumber
+            // = ukuran layar / 0.42 (nama 13px, harga 12px sesuai spesifikasi).
             <div style={{
               width: '100%',
               height: '100%',
               display: 'flex',
               flexDirection: 'column',
-              position: 'relative',
-              background: '#1B3B2B',
+              overflow: 'hidden',
+              background: '#FFFFFF',
+              color: '#1B3B2B',
             }}>
-              <div style={{ flex: 1, overflow: 'hidden', paddingTop: '8px' }}>
+              {/* Blok teks di ATAS kartu: bagian yang menyembul dari mulut keranjang */}
+              <div style={{ padding: '16px 22px 14px' }}>
+                <div style={{
+                  fontSize: '31px',
+                  fontWeight: 700,
+                  lineHeight: 1.15,
+                  letterSpacing: '-0.01em',
+                  display: '-webkit-box',
+                  WebkitLineClamp: 2,
+                  WebkitBoxOrient: 'vertical',
+                  overflow: 'hidden',
+                }}>
+                  {title}
+                </div>
+                <div style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  gap: '10px',
+                  marginTop: '10px',
+                }}>
+                  <span style={{
+                    fontSize: '28px',
+                    fontWeight: 600,
+                    color: '#4B5563',
+                    whiteSpace: 'nowrap',
+                    overflow: 'hidden',
+                    textOverflow: 'ellipsis',
+                  }}>
+                    {priceText}
+                  </span>
+                  <span style={{
+                    flex: 'none',
+                    fontSize: '26px',
+                    fontWeight: 700,
+                    lineHeight: 1.2,
+                    color: '#FFFFFF',
+                    background: '#1B3B2B',
+                    borderRadius: '999px',
+                    padding: '5px 14px',
+                    whiteSpace: 'nowrap',
+                  }}>
+                    {qtyText}
+                  </span>
+                </div>
+              </div>
+              <div style={{ flex: 1, minHeight: 0, overflow: 'hidden' }}>
                 <img
                   src={broken || !image ? PLACEHOLDER_AVATAR : image}
                   alt={title}
@@ -761,22 +783,6 @@ const FolderFlipCard = ({ image, title, cartItem, onContactClick }) => {
                   onError={() => setBroken(true)}
                   draggable={false}
                 />
-              </div>
-              <div style={{
-                position: 'absolute',
-                bottom: 0,
-                left: 0,
-                right: 0,
-                padding: '20px 16px 10px',
-                background: 'linear-gradient(to top, rgba(0,0,0,0.75) 0%, transparent 100%)',
-                color: '#fff',
-              }}>
-                <div style={{ fontSize: '14px', fontWeight: 700, lineHeight: 1.3, marginBottom: '2px' }}>
-                  {title}
-                </div>
-                <div style={{ fontSize: '12px', opacity: 0.85 }}>
-                  {priceText} {qtyText}
-                </div>
               </div>
             </div>
           }
@@ -928,6 +934,11 @@ const placeBook = (rank, count, phase, layout, g) => {
   };
 };
 
+// Kenaikan posisi kartu di dalam keranjang: 35–45% badan kartu menyembul keluar
+// dari mulut keranjang sehingga nama, harga, dan badge qty tidak tertutup bibir.
+const FLAP_LIFT_REST = 0.439;
+const FLAP_LIFT_OPEN = -0.105;
+
 const placeFlap = (rank, count, phase, layout, g, pointer) => {
   const rest = FLAP_REST[rank] ?? FLAP_REST[FLAP_REST.length - 1];
   const floor = g.tabH + g.h - 5 * g.scale - g.docH / 2;
@@ -952,7 +963,7 @@ const placeFlap = (rank, count, phase, layout, g, pointer) => {
     const tidy = layout === 'row';
     return {
       x: g.w / 2 + (rank - mid) * step,
-      y: lift + (tidy ? 0 : SPREAD_DROP[rank] * g.h * 0.7),
+      y: lift + (tidy ? 0 : SPREAD_DROP[rank] * g.h * 0.7) - FLAP_LIFT_OPEN * g.h,
       z: 0,
       r: tidy ? 0 : SPREAD_TURN[rank] * 0.55,
       ry: 0,
@@ -961,10 +972,18 @@ const placeFlap = (rank, count, phase, layout, g, pointer) => {
   }
   const part = phase === 'receive' ? 1.7 : phase === 'peek' ? 1.3 : 1;
   const x = g.w / 2 + rest.x * g.w * part;
-  if (phase === 'rest') return { x, y: floor - rest.rise * g.h, z: 0, r: rest.r, ry: 0, s: 1 };
+  if (phase === 'rest')
+    return { x, y: floor - rest.rise * g.h - FLAP_LIFT_REST * g.h, z: 0, r: rest.r, ry: 0, s: 1 };
   const near = phase === 'peek' && pointer != null ? Math.max(0, 1 - Math.abs(pointer - x) / (g.w * 0.32)) : 0;
   const rise = rest.rise + (phase === 'receive' ? 0.03 : 0.1);
-  return { x, y: floor - rise * g.h - near * near * g.h * 0.09, z: 0, r: rest.r * 1.6, ry: 0, s: 1 };
+  return {
+    x,
+    y: floor - rise * g.h - FLAP_LIFT_REST * g.h - near * near * g.h * 0.09,
+    z: 0,
+    r: rest.r * 1.6,
+    ry: 0,
+    s: 1
+  };
 };
 
 const Folder = ({
@@ -983,6 +1002,7 @@ const Folder = ({
   onOpenChange,
   onItemClick,
   onItemDrop,
+  apiRef,
   draggable = true,
   zoomOnClick = true,
   peek = true,
@@ -1065,6 +1085,18 @@ const Folder = ({
       engineRef.current?.resetOutsideItems?.()
     }
   }, [isOpen])
+
+  // Halaman induk (mis. batal konfirmasi hapus) dapat meminta kartu yang
+  // terseret keluar keranjang agar segera kembali masuk.
+  useEffect(() => {
+    if (!apiRef) return undefined;
+    apiRef.current = {
+      resetOutsideItems: () => engineRef.current?.resetOutsideItems?.(),
+    };
+    return () => {
+      apiRef.current = null;
+    };
+  }, [apiRef]);
 
   const rgb = parseColor(color);
   const paper = parseColor(paperColor);
@@ -2064,9 +2096,6 @@ const Folder = ({
   };
 
   const shape = backPath(g);
-  const handle = handlePath(g);
-  const wheels = cartWheels(g);
-  const wheelBottom = wheels.reduce((max, wheel) => Math.max(max, wheel.cy + wheel.r), total);
 
   return (
     <div
@@ -2105,34 +2134,6 @@ const Folder = ({
           <svg className="folder-back-rim" width={g.w} height={total} viewBox={`0 0 ${g.w} ${total}`}>
             <path className="folder-focus" d={shape} />
           </svg>
-          <svg
-            className="folder-cart-svg folder-cart-handle"
-            width={g.w}
-            height={g.tabH}
-            viewBox={`0 0 ${g.w} ${g.tabH}`}
-            aria-hidden="true"
-          >
-            <path d={handle} />
-          </svg>
-          <svg
-            className="folder-cart-svg folder-cart-wheels"
-            width={g.w}
-            height={wheelBottom}
-            viewBox={`0 0 ${g.w} ${wheelBottom}`}
-            aria-hidden="true"
-          >
-            {wheels.map(wheel => (
-              <g key={`${wheel.cx}`}>
-                <circle className="wheel-tyre" cx={wheel.cx} cy={wheel.cy} r={wheel.r} />
-                <circle className="wheel-hub" cx={wheel.cx} cy={wheel.cy} r={wheel.r * 0.42} />
-              </g>
-            ))}
-          </svg>
-          {label && (
-            <span className="folder-tab-text" style={{ left: g.tabX, width: g.tabW }}>
-              {label}
-            </span>
-          )}
         </div>
 
         {entries.map((item, index) => {
@@ -2162,6 +2163,10 @@ const Folder = ({
 
         {book && <span ref={shadeRef} className="folder-layer folder-shade" aria-hidden="true" />}
 
+        {/* Bibir keranjang: sedikit lebih lebar dari badan, di atas kartu agar
+            kartu terlihat menyembul dari mulut keranjang secara natural. */}
+        <span className="folder-basket-rim" aria-hidden="true" />
+
         <div ref={frontRef} className="folder-layer folder-front" data-face="outer" aria-hidden="true">
           <div className="folder-face folder-face-outer" />
           {book && (
@@ -2169,6 +2174,7 @@ const Folder = ({
               <span className="folder-inner-gutter" />
             </div>
           )}
+          {label && <span className="folder-basket-badge">{label}</span>}
         </div>
 
         {glass && (

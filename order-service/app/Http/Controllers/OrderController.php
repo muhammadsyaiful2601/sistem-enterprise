@@ -45,13 +45,17 @@ class OrderController extends Controller
         ], 201);
     }
 
-    public function show($id)
+    public function show(Request $request, $id)
     {
         if (!is_numeric($id)) {
             return response()->json(['message' => "Pesanan dengan id {$id} tidak ditemukan"], 404);
         }
 
-        $order = $this->queryService->getOrderById($id);
+        $order = $this->queryService->getOrderById(
+            $id,
+            (int) $request->header('X-User-Id'),
+            $request->header('X-User-Role') === 'admin',
+        );
 
         return response()->json([
             'message' => 'Berhasil mengambil pesanan',
@@ -74,13 +78,17 @@ class OrderController extends Controller
         ], 200);
     }
 
-    public function pay($id)
+    public function pay(Request $request, $id)
     {
         if (!is_numeric($id)) {
             return response()->json(['message' => "Pesanan dengan id {$id} tidak ditemukan"], 404);
         }
 
-        $order = $this->queryService->payOrder($id);
+        $order = $this->queryService->payOrder(
+            $id,
+            (int) $request->header('X-User-Id'),
+            $request->header('X-User-Role') === 'admin',
+        );
 
         return response()->json([
             'message' => 'Pesanan berhasil dibayar',

@@ -6,7 +6,7 @@ use Illuminate\Foundation\Http\FormRequest;
 
 class UpdateCartItemRequest extends FormRequest
 {
-    // Belum ada autentikasi, jadi semua request diizinkan.
+    // Gateway mengautentikasi request; CartService memeriksa kepemilikan item.
     public function authorize(): bool
     {
         return true;

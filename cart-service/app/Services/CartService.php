@@ -5,6 +5,7 @@ namespace App\Services;
 use App\Exceptions\CartItemNotFoundException;
 use App\Exceptions\ProductNotFoundException;
 use App\Models\CartItem;
+use Illuminate\Auth\Access\AuthorizationException;
 
 class CartService
 {
@@ -39,13 +40,9 @@ class CartService
     }
 
     // Ubah jumlah item. Melempar exception kalau id tidak ditemukan.
-    public function updateQuantity(int $id, int $quantity): CartItem
+    public function updateQuantity(int $id, int $quantity, int $userId, bool $isAdmin = false): CartItem
     {
-        $item = CartItem::find($id);
-
-        if (! $item) {
-            throw new CartItemNotFoundException($id);
-        }
+        $item = $this->findItemForUser($id, $userId, $isAdmin);
 
         $item->update(['quantity' => $quantity]);
 
@@ -53,16 +50,29 @@ class CartService
     }
 
     // Hapus satu item. Melempar exception kalau id tidak ditemukan.
-    public function removeItem(int $id): void
+    public function removeItem(int $id, int $userId, bool $isAdmin = false): void
     {
-        if (CartItem::destroy($id) === 0) {
-            throw new CartItemNotFoundException($id);
-        }
+        $this->findItemForUser($id, $userId, $isAdmin)->delete();
     }
 
     // Kosongkan keranjang satu user. Mengembalikan jumlah item yang terhapus.
     public function clearCart(int $userId): int
     {
         return CartItem::where('user_id', $userId)->delete();
+    }
+
+    private function findItemForUser(int $id, int $userId, bool $isAdmin): CartItem
+    {
+        $item = CartItem::find($id);
+
+        if (! $item) {
+            throw new CartItemNotFoundException($id);
+        }
+
+        if (! $isAdmin && (int) $item->user_id !== $userId) {
+            throw new AuthorizationException('Kamu tidak boleh mengakses item keranjang milik user lain');
+        }
+
+        return $item;
     }
 }

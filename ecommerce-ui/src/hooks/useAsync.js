@@ -2,17 +2,20 @@
 // Hook untuk menjalankan fungsi async dan melacak statusnya: loading, data, atau error.
 // Dipakai di setiap halaman supaya pola memuat data tidak ditulis berulang.
 
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 
 export function useAsync(asyncFn, deps = [], onData) {
-  const [reloadCount, setReloadCount] = useState(0)
+  const [requestVersion, setRequestVersion] = useState({ count: 0, background: false })
   const [result, setResult] = useState({ key: null })
+  const depsKey = JSON.stringify(deps)
 
-  // key mengidentifikasi permintaan yang sedang berlaku. Hasil hanya dianggap sah
-  // kalau key-nya sama. Kalau deps berubah, atau reload() dipanggil, key berubah
-  // dan tampilan otomatis kembali ke status loading. Data lama tetap disimpan
-  // supaya halaman tidak berkedip saat sedang memuat ulang.
-  const key = `${JSON.stringify(deps)}:${reloadCount}`
+  // key mengidentifikasi permintaan yang sedang berlaku. Background refresh
+  // mempertahankan data aktif sampai hasil baru tersedia.
+  const key = `${depsKey}:${requestVersion.count}`
+  const keepPreviousData =
+    requestVersion.background &&
+    result.depsKey === depsKey &&
+    result.data !== undefined
 
   useEffect(() => {
     let cancelled = false
@@ -20,12 +23,21 @@ export function useAsync(asyncFn, deps = [], onData) {
     asyncFn()
       .then((data) => {
         if (!cancelled) {
-          setResult({ key, data, error: null })
+          setResult({ key, depsKey, data, error: null })
           onData?.(data)
         }
       })
       .catch((error) => {
-        if (!cancelled) setResult({ key, data: null, error })
+        if (!cancelled) {
+          setResult((current) => ({
+            key,
+            depsKey,
+            data: requestVersion.background && current.depsKey === depsKey
+              ? current.data
+              : null,
+            error,
+          }))
+        }
       })
 
     // Dijalankan saat komponen ditutup atau key berubah: abaikan hasil permintaan lama.
@@ -37,12 +49,22 @@ export function useAsync(asyncFn, deps = [], onData) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [key])
 
-  const loading = result.key !== key
+  const loading = result.key !== key && !keepPreviousData
+  const error = result.key === key ? result.error : null
+  const reload = useCallback(
+    () => setRequestVersion((current) => ({ count: current.count + 1, background: false })),
+    [],
+  )
+  const refresh = useCallback(
+    () => setRequestVersion((current) => ({ count: current.count + 1, background: true })),
+    [],
+  )
 
   return {
     loading,
     data: result.data,
-    error: loading ? null : result.error,
-    reload: () => setReloadCount((count) => count + 1),
+    error,
+    reload,
+    refresh,
   }
 }
