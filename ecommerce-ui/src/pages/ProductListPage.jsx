@@ -4,12 +4,14 @@
 
 import { useEffect, useMemo, useState } from 'react'
 import { useLocation, useNavigate, useSearchParams } from 'react-router-dom'
-import { SearchX } from 'lucide-react'
+import { Plus, SearchX } from 'lucide-react'
 import { getProductsWithRating } from '../api/aggregate'
 import AsyncView from '../components/AsyncView'
 import HeroBanner from '../components/HeroBanner'
 import ProductCard from '../components/ProductCard'
+import ProductCreateModal from '../components/ProductCreateModal'
 import TrustBar from '../components/TrustBar'
+import { useAuth } from '../auth/AuthContext'
 import { useAsync } from '../hooks/useAsync'
 import { useVisiblePolling } from '../hooks/useVisiblePolling'
 import { CATEGORY_FILTERS, getProductCategory } from '../utils/productCatalog'
@@ -35,9 +37,11 @@ export default function ProductListPage({ userId, query, onQueryChange, onCartAd
   const [searchParams, setSearchParams] = useSearchParams()
   const location = useLocation()
   const navigate = useNavigate()
+  const { user } = useAuth()
 
   const [availability, setAvailability] = useState('all')
   const [sort, setSort] = useState('relevance')
+  const [creatingProduct, setCreatingProduct] = useState(false)
 
   // Kategori menjadi bagian dari URL agar tautan footer (?kategori=SSD)
   // dan pill kategori selalu selaras tanpa effect tambahan.
@@ -142,6 +146,16 @@ export default function ProductListPage({ userId, query, onQueryChange, onCartAd
           <span className="catalog-count">
             {loading ? 'Memuat koleksi...' : `${products.length} produk ditemukan`}
           </span>
+          {user?.role === 'admin' && (
+            <button
+              type="button"
+              className="button-primary catalog-add-product"
+              onClick={() => setCreatingProduct(true)}
+            >
+              <Plus size={17} aria-hidden="true" />
+              Tambah produk
+            </button>
+          )}
         </div>
 
         <div className="catalog-toolbar">
@@ -228,6 +242,15 @@ export default function ProductListPage({ userId, query, onQueryChange, onCartAd
           )}
         </AsyncView>
       </section>
+      {creatingProduct && (
+        <ProductCreateModal
+          onClose={() => setCreatingProduct(false)}
+          onCreated={() => {
+            setCreatingProduct(false)
+            refresh()
+          }}
+        />
+      )}
     </>
   )
 }

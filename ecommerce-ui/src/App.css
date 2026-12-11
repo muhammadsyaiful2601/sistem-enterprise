@@ -735,6 +735,14 @@ h3 {
   opacity: 0.6;
 }
 
+.catalog-add-product {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  white-space: nowrap;
+}
+
 @media (max-width: 480px) {
   .product-edit-dialog {
     padding: 20px;
