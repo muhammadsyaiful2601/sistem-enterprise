@@ -165,6 +165,34 @@ Untuk melihat log gateway jika ada permintaan yang gagal:
 docker compose logs -f gateway
 ```
 
+### Pengujian Resilience dan Chaos
+
+`GET /catalog` memakai timeout per percobaan, retry dengan exponential backoff+jitter, circuit breaker Opossum, dan fallback cache katalog terakhir. Chaos pada Product Service nonaktif secara default; aktifkan di PowerShell sebelum menjalankan Compose:
+
+```powershell
+$env:CHAOS_ENABLED = 'true'
+docker compose up --build -d
+docker compose logs -f gateway product-service
+```
+
+Kirim header `X-Chaos-Mode` dengan nilai `latency`, `error`, atau `drop` ke `GET http://localhost:8080/catalog` untuk menyimulasikan gangguan Product Service. Langkah uji, parameter, respons yang diharapkan, dan placeholder bukti screenshot tersedia di [LAPORAN_PRAKTIKUM_RESILIENCE.md](./LAPORAN_PRAKTIKUM_RESILIENCE.md).
+
+Setelah pengujian, matikan chaos dan terapkan ulang konfigurasi service:
+
+```powershell
+$env:CHAOS_ENABLED = 'false'
+docker compose up -d product-service
+```
+
+Untuk pengujian Gateway secara terpisah tanpa menjalankan seluruh stack, tersedia mock Product dan Review:
+
+```powershell
+cd gateway
+npm run stubs
+```
+
+Mock Product tersedia di `http://localhost:3100` dan mock Review di `http://localhost:3102`. Jalankan Gateway dari folder `gateway` dalam terminal lain melalui `npm start`. Stub mendukung header `X-Chaos-Mode` bernilai `latency`, `error`, atau `drop`. Konfigurasi lengkap dan hasil pengujian ada di [LAPORAN_PRAKTIKUM_RESILIENCE.md](./LAPORAN_PRAKTIKUM_RESILIENCE.md).
+
 Jika ingin frontend memakai gateway juga, buat `ecommerce-ui/.env.local` dengan isi berikut, lalu jalankan ulang Vite:
 
 ```env

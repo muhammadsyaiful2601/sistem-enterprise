@@ -4,14 +4,17 @@ import { rateLimit } from 'express-rate-limit'
 import { createProxyMiddleware, fixRequestBody } from 'http-proxy-middleware'
 import { authenticate, login, rejectUnauthenticated } from './auth.js'
 import { authorize } from './policy.js'
+import { productCircuit, reviewCircuit } from './resilience.js'
 
 const PORT = process.env.PORT ?? 8080
 const PRODUCT_URL = process.env.PRODUCT_URL ?? 'http://localhost:3000'
 const CART_URL = process.env.CART_URL ?? 'http://localhost:3001'
 const REVIEW_URL = process.env.REVIEW_URL ?? 'http://localhost:3002'
 const ORDER_URL = process.env.ORDER_URL ?? 'http://localhost:3003'
+const CATALOG_CACHE_MAX_AGE_MS = 5 * 60 * 1000
 
 const app = express()
+let lastKnownCatalog = null
 
 app.use(cors())
 
@@ -39,51 +42,62 @@ app.get('/auth/me', authenticate, (req, res) => {
 app.use(authenticate)
 app.use(authorize)
 
+function getChaosHeaders(req) {
+  const headers = {}
+  for (const name of ['x-chaos-mode', 'x-chaos-delay-ms', 'x-chaos-status']) {
+    const value = req.get(name)
+    if (value) headers[name] = value
+  }
+  return headers
+}
+
 app.get('/catalog', async (req, res) => {
   let productPayload
 
   try {
-    const response = await fetch(`${PRODUCT_URL}/products`, {
-      signal: AbortSignal.timeout(5000),
-    })
-
-    if (!response.ok) {
-      console.error(`Product Service gagal mengambil katalog: HTTP ${response.status}`)
-      return res.status(502).json({ message: 'Gagal mengambil katalog produk' })
-    }
-
-    productPayload = await response.json()
+    productPayload = await productCircuit.fire(
+      `${PRODUCT_URL}/products`,
+      { headers: getChaosHeaders(req) },
+    )
     if (!Array.isArray(productPayload?.data)) {
       console.error('Product Service mengembalikan format katalog yang tidak valid')
       return res.status(502).json({ message: 'Respons katalog produk tidak valid' })
     }
   } catch (error) {
-    console.error('Gagal terhubung ke Product Service:', error)
-    return res.status(error.name === 'TimeoutError' ? 504 : 502).json({
-      message: 'Tidak dapat mengambil katalog produk',
+    console.error('[resilience] Product Service gagal:', error.message)
+    if (lastKnownCatalog && Date.now() - lastKnownCatalog.cachedAt <= CATALOG_CACHE_MAX_AGE_MS) {
+      console.warn('[resilience] Fallback katalog dijalankan: memakai cache terakhir yang masih valid')
+      return res.json({
+        message: 'Product Service tidak tersedia; menampilkan katalog cache',
+        data: lastKnownCatalog.data,
+        fallback: true,
+        cachedAt: new Date(lastKnownCatalog.cachedAt).toISOString(),
+      })
+    }
+
+    console.warn('[resilience] Fallback katalog tidak tersedia: belum ada cache valid')
+    return res.status(503).json({
+      message: 'Katalog sementara tidak tersedia dan cache fallback belum tersedia',
+      fallback: false,
     })
   }
 
   const products = await Promise.all(
     productPayload.data.map(async (product) => {
       try {
-        const response = await fetch(`${REVIEW_URL}/reviews/product/${product.id}`, {
-          signal: AbortSignal.timeout(5000),
-        })
-
-        if (!response.ok) {
-          throw new Error(`Review Service merespons dengan status ${response.status}`)
-        }
-
-        const reviewPayload = await response.json()
+        const reviewPayload = await reviewCircuit.fire(
+          `${REVIEW_URL}/reviews/product/${product.id}`,
+        )
         return { ...product, rating: reviewPayload?.data?.summary ?? null }
       } catch (error) {
-        console.error(`Gagal mengambil rating produk ${product.id}:`, error)
+        console.error(`[resilience] Review Service gagal untuk produk ${product.id}: ${error.message}`)
+        console.warn(`[resilience] Fallback rating dijalankan untuk produk ${product.id}: rating=null`)
         return { ...product, rating: null }
       }
     }),
   )
 
+  lastKnownCatalog = { data: products, cachedAt: Date.now() }
   res.json({ message: 'Berhasil mengambil katalog produk', data: products })
 })
 

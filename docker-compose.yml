@@ -9,6 +9,8 @@ services:
       - DB_PORT=3306
       - DB_PASSWORD=password
       - DB_NAME=productdb
+      - CHAOS_ENABLED=${CHAOS_ENABLED:-false}
+      - CHAOS_MODE=${CHAOS_MODE:-}
     depends_on:
       product-db:
         condition: service_healthy
