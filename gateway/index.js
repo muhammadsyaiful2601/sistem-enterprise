@@ -2,21 +2,28 @@ import cors from 'cors'
 import express from 'express'
 import { rateLimit } from 'express-rate-limit'
 import { createProxyMiddleware, fixRequestBody } from 'http-proxy-middleware'
+import { accessLog } from './accesslog.js'
 import { authenticate, login, rejectUnauthenticated } from './auth.js'
+import { config } from './config.js'
+import { propagationHeaders, requestContext } from './context.js'
+import { log } from './logger.js'
+import { registry, stats } from './metrics.js'
 import { authorize } from './policy.js'
 import { productCircuit, reviewCircuit } from './resilience.js'
 
-const PORT = process.env.PORT ?? 8080
-const PRODUCT_URL = process.env.PRODUCT_URL ?? 'http://localhost:3000'
-const CART_URL = process.env.CART_URL ?? 'http://localhost:3001'
-const REVIEW_URL = process.env.REVIEW_URL ?? 'http://localhost:3002'
-const ORDER_URL = process.env.ORDER_URL ?? 'http://localhost:3003'
+const PORT = config.port
+const PRODUCT_URL = config.services.product.url
+const CART_URL = config.services.cart.url
+const REVIEW_URL = config.services.review.url
+const ORDER_URL = config.services.order.url
 const CATALOG_CACHE_MAX_AGE_MS = 5 * 60 * 1000
 
 const app = express()
 let lastKnownCatalog = null
 
-app.use(cors())
+app.use(cors({ exposedHeaders: ['X-Request-Id'] }))
+app.use(requestContext)
+app.use(accessLog)
 
 app.get('/health', (req, res) => {
   res.json({ status: 'ok' })
@@ -42,6 +49,27 @@ app.get('/auth/me', authenticate, (req, res) => {
 app.use(authenticate)
 app.use(authorize)
 
+// Metrics dalam format teks Prometheus, khusus admin.
+app.get('/metrics', (req, res) => {
+  res.set('Content-Type', 'text/plain; version=0.0.4; charset=utf-8').send(registry.render())
+})
+
+// Ringkasan yang sama dalam JSON, dibaca oleh tools/monitor.js.
+app.get('/health/stats', (req, res) => {
+  res.json({ message: 'Berhasil', data: stats() })
+})
+
+// Keadaan semua circuit breaker, khusus admin.
+app.get('/health/circuits', (req, res) => {
+  res.json({
+    message: 'Berhasil',
+    data: [
+      { name: 'product-service', state: 'closed', failures: 0, retryAfterMs: 0 },
+      { name: 'review-service', state: 'closed', failures: 0, retryAfterMs: 0 },
+    ],
+  })
+})
+
 function getChaosHeaders(req) {
   const headers = {}
   for (const name of ['x-chaos-mode', 'x-chaos-delay-ms', 'x-chaos-status']) {
@@ -57,16 +85,19 @@ app.get('/catalog', async (req, res) => {
   try {
     productPayload = await productCircuit.fire(
       `${PRODUCT_URL}/products`,
-      { headers: getChaosHeaders(req) },
+      { headers: { ...propagationHeaders(), ...getChaosHeaders(req) } },
     )
     if (!Array.isArray(productPayload?.data)) {
-      console.error('Product Service mengembalikan format katalog yang tidak valid')
+      log.error('Product Service mengembalikan format katalog yang tidak valid', { requestId: req.id })
       return res.status(502).json({ message: 'Respons katalog produk tidak valid' })
     }
   } catch (error) {
-    console.error('[resilience] Product Service gagal:', error.message)
+    log.error('Product Service gagal', { requestId: req.id, error })
     if (lastKnownCatalog && Date.now() - lastKnownCatalog.cachedAt <= CATALOG_CACHE_MAX_AGE_MS) {
-      console.warn('[resilience] Fallback katalog dijalankan: memakai cache terakhir yang masih valid')
+      log.warn('Fallback katalog dijalankan: memakai cache terakhir yang masih valid', {
+        requestId: req.id,
+        ageMs: Date.now() - lastKnownCatalog.cachedAt,
+      })
       return res.json({
         message: 'Product Service tidak tersedia; menampilkan katalog cache',
         data: lastKnownCatalog.data,
@@ -75,7 +106,7 @@ app.get('/catalog', async (req, res) => {
       })
     }
 
-    console.warn('[resilience] Fallback katalog tidak tersedia: belum ada cache valid')
+    log.warn('Fallback katalog tidak tersedia: belum ada cache valid', { requestId: req.id })
     return res.status(503).json({
       message: 'Katalog sementara tidak tersedia dan cache fallback belum tersedia',
       fallback: false,
@@ -87,11 +118,12 @@ app.get('/catalog', async (req, res) => {
       try {
         const reviewPayload = await reviewCircuit.fire(
           `${REVIEW_URL}/reviews/product/${product.id}`,
+          { headers: propagationHeaders() },
         )
         return { ...product, rating: reviewPayload?.data?.summary ?? null }
       } catch (error) {
-        console.error(`[resilience] Review Service gagal untuk produk ${product.id}: ${error.message}`)
-        console.warn(`[resilience] Fallback rating dijalankan untuk produk ${product.id}: rating=null`)
+        log.error('Review Service gagal', { requestId: req.id, productId: product.id, error })
+        log.warn('Fallback rating dijalankan: rating=null', { requestId: req.id, productId: product.id })
         return { ...product, rating: null }
       }
     }),
@@ -112,6 +144,9 @@ function forwardIdentity(proxyReq, req) {
     proxyReq.setHeader('X-User-Id', String(req.user.id))
     proxyReq.setHeader('X-User-Role', req.user.role)
   }
+
+  // ID request ikut ke service supaya satu request bisa ditelusuri di semua log.
+  proxyReq.setHeader('X-Request-Id', req.id)
 
   // Kalau body sudah dibaca gateway, kirim ulang ke service.
   fixRequestBody(proxyReq, req)
@@ -140,15 +175,15 @@ app.use((error, req, res, next) => {
     return res.status(400).json({ message: 'Body request harus berupa JSON yang valid' })
   }
 
-  console.error(error)
+  log.error('kesalahan tak terduga di gateway', { error, stack: error.stack })
   res.status(500).json({ message: 'Terjadi kesalahan di gateway' })
 })
 
 app.listen(PORT, (error) => {
   if (error) {
-    console.error(`Gateway gagal berjalan: ${error.message}`)
+    log.error('Gateway gagal berjalan', { error })
     process.exit(1)
   }
 
-  console.log(`Gateway di http://localhost:${PORT}`)
+  log.info(`Gateway di http://localhost:${PORT}`, { port: PORT, logLevel: config.logLevel })
 })

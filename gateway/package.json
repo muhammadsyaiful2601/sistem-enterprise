@@ -21,7 +21,10 @@
     "jsonwebtoken": "^9.0.3",
     "opossum": "^10.0.0"
   },
-  "script": {
-    "start": "node --env-file=.env index.js"
+  "scripts": {
+    "start": "node --env-file=.env index.js",
+    "test" : "node --test \"test/*.test.js\"",
+    "stubs": "node tools/stubs.js",
+    "monitor": "node --env-file=.env tools/monitor.js"
   }
 }
