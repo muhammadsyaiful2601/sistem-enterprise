@@ -6,16 +6,15 @@ const WRITE = ['POST', 'PUT', 'PATCH', 'DELETE']
 const ALL = [...READ, ...WRITE]
 
 // Aturan akses. Dibaca dari atas ke bawah, aturan pertama yang cocok dipakai.
-// access: 'public' siapa saja, 'login' harus login, 'admin' harus admin
-// ownerInPath / ownerInBody: user_id di request harus sama dengan user yang login
+//   access: 'public' = siapa saja, 'login' = harus login, 'admin' = harus admin
+//   ownerInPath / ownerInBody = user_id di request harus sama dengan user yang login
 const rules = [
   // Siapa saja boleh membaca katalog dan review
-  { methods: READ, path: /^\/catalog$/, access: 'public' },
   { methods: READ, path: /^\/products(\/\d+)?$/, access: 'public' },
   { methods: READ, path: /^\/reviews\/product\/\d+$/, access: 'public' },
-  { methods: READ, path: /^\/api\/health$/, access: 'public' },
+  { methods: READ, path: /^\/catalog$/, access: 'public' },
 
-  // Pemantauan dan metrics khusus admin
+  // Keadaan circuit breaker khusus admin
   { methods: READ, path: /^\/health\/circuits$/, access: 'admin' },
   { methods: READ, path: /^\/metrics$/, access: 'admin' },
   { methods: READ, path: /^\/health\/stats$/, access: 'admin' },
@@ -27,12 +26,12 @@ const rules = [
   { methods: ['POST'], path: /^\/reviews$/, access: 'login', ownerInBody: 'user_id' },
   { methods: ['POST'], path: /^\/carts$/, access: 'login', ownerInBody: 'user_id' },
   { methods: ALL, path: /^\/carts\/(\d+)$/, access: 'login', ownerInPath: 1 },
-  { methods: ['POST'], path: /^\/api\/orders$/, access: 'login', ownerInBody: 'user_id' },
-  { methods: READ, path: /^\/api\/orders\/user\/(\d+)$/, access: 'login', ownerInPath: 1 },
+  { methods: ['POST'], path: /^\/orders$/, access: 'login', ownerInBody: 'user_id' },
+  { methods: READ, path: /^\/orders\/user\/(\d+)$/, access: 'login', ownerInPath: 1 },
 
   // Harus login saja. Pemilik datanya hanya bisa diperiksa oleh service.
   { methods: ALL, path: /^\/carts\/items\/\d+$/, access: 'login' },
-  { methods: ALL, path: /^\/api\/orders\/\d+(\/pay)?$/, access: 'login' },
+  { methods: ALL, path: /^\/orders\/\d+(\/pay)?$/, access: 'login' },
 ]
 
 // Membaca body JSON, hanya untuk request yang memang perlu diperiksa isinya.
@@ -52,6 +51,7 @@ export async function authorize(req, res, next) {
   if (!rule) return res.status(404).json({ message: 'Rute tidak ditemukan' })
 
   if (rule.access === 'public') return next()
+
   if (!req.user) return rejectUnauthenticated(req, res)
 
   if (rule.access === 'admin' && req.user.role !== 'admin') {

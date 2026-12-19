@@ -1,5 +1,5 @@
 // logger.js
-// Logger JSON tanpa library. Satu kejadian satu baris JSON di stdout.
+// Logger JSON tanpa library. Satu kejadian = satu baris JSON di stdout.
 import { config } from './config.js'
 import { getContext } from './context.js'
 const LEVELS = { debug: 10, info: 20, warn: 30, error: 40 }
@@ -9,7 +9,7 @@ const SECRET_FIELD = /authorization|password|secret|token|cookie|api[-_]?key/i
 
 // Error tidak bisa langsung diubah ke JSON (hasilnya {}), jadi diambil bagian pentingnya.
 const plain = (value) =>
-  value instanceof Error ? { name: value.name, message: value.message, code: value.code } : value
+  (value instanceof Error ? { name: value.name, message: value.message, code: value.code } : value)
 
 // Hanya memeriksa field tingkat pertama. Karena itu catat field yang jelas,
 // bukan seluruh objek request atau response.
@@ -32,6 +32,7 @@ export function createLogger(base = {}, { level = config.logLevel, write = write
         level: name,
         msg,
         ...base,
+        ...getContext(),
         ...sanitize(fields),
       }),
     )

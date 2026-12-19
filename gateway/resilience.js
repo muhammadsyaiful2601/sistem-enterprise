@@ -1,113 +1,129 @@
-import CircuitBreaker from 'opossum'
+// resilience.js
+// Pola resilience murni: tidak tahu apa-apa tentang HTTP, Express, atau service kita.
+// Karena itu mudah diuji dengan jam dan angka acak palsu.
+import { CircuitOpenError } from './failures.js'
 
-const REQUEST_TIMEOUT_MS = 1500
-const MAX_RETRIES = 2
-const RETRY_BASE_DELAY_MS = 200
-const RETRY_JITTER_MS = 100
-const CIRCUIT_TIMEOUT_MS = 6500
-const CIRCUIT_RESET_TIMEOUT_MS = 10000
-const CIRCUIT_ERROR_THRESHOLD = 50
-const CIRCUIT_VOLUME_THRESHOLD = 2
-const TRANSIENT_STATUSES = new Set([429, 500, 502, 503, 504])
+export const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
 
-class ServiceRequestError extends Error {
-  constructor(message, { retryable, cause, timeout = false } = {}) {
-    super(message, { cause })
-    this.name = 'ServiceRequestError'
-    this.retryable = retryable
-    this.timeout = timeout
-  }
+// Full jitter: jeda dipilih acak antara 0 dan batas atas yang naik dua kali lipat
+// setiap percobaan, tetapi tidak melewati capMs.
+export function backoffDelay(attempt, { baseMs, capMs }, random = Math.random) {
+  const ceiling = Math.min(capMs, baseMs * 2 ** attempt)
+  return Math.floor(random() * ceiling)
 }
 
-async function fetchJson(url, options, serviceName) {
-  for (let attempt = 0; attempt <= MAX_RETRIES; attempt += 1) {
+// Menjalankan task, dan mengulanginya kalau gagal dengan alasan yang pantas diulang.
+// task menerima { attempt, remainingMs }: percobaan ke berapa, dan sisa anggaran waktu.
+export async function retry(
+  task,
+  {
+    retries,
+    baseMs,
+    capMs,
+    budgetMs = Infinity,
+    shouldRetry = () => true,
+    random = Math.random,
+    wait = sleep,
+    now = Date.now,
+    onRetry = () => {},
+  },
+) {
+  const deadline = now() + budgetMs
+  for (let attempt = 0; ; attempt++) {
     try {
-      const response = await fetch(url, {
-        ...options,
-        signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
-      })
-
-      if (!response.ok) {
-        throw new ServiceRequestError(
-          `${serviceName} merespons HTTP ${response.status}`,
-          { retryable: TRANSIENT_STATUSES.has(response.status) },
-        )
-      }
-
-      try {
-        return await response.json()
-      } catch (error) {
-        const timeout = error.name === 'TimeoutError' || error.name === 'AbortError'
-        throw new ServiceRequestError(
-          timeout
-            ? `${serviceName} timeout saat membaca respons`
-            : `${serviceName} mengembalikan JSON yang tidak valid`,
-          { retryable: timeout, cause: error, timeout },
-        )
-      }
+      return await task({ attempt, remainingMs: deadline - now() })
     } catch (error) {
-      const timeout = error.name === 'TimeoutError'
-        || error.name === 'AbortError'
-        || (error instanceof ServiceRequestError && error.timeout)
-      const requestError = error instanceof ServiceRequestError
-        ? error
-        : new ServiceRequestError(
-          timeout
-            ? `${serviceName} timeout setelah ${REQUEST_TIMEOUT_MS} ms`
-            : `${serviceName} gagal dihubungi`,
-          { retryable: true, cause: error },
-        )
-
-      if (timeout) {
-        console.warn(`[resilience] Timeout ${serviceName}: ${url}`)
-      }
-
-      if (!requestError.retryable || attempt === MAX_RETRIES) {
-        throw requestError
-      }
-
-      const retryNumber = attempt + 1
-      const delay = RETRY_BASE_DELAY_MS * (2 ** attempt)
-        + Math.floor(Math.random() * (RETRY_JITTER_MS + 1))
-      console.warn(
-        `[resilience] Retry ${retryNumber}/${MAX_RETRIES} ${serviceName} dalam ${delay} ms: ${requestError.message}`,
-      )
-      await new Promise((resolve) => setTimeout(resolve, delay))
+      if (attempt >= retries || !shouldRetry(error)) throw error
+      let delay = backoffDelay(attempt, { baseMs, capMs }, random)
+      // Kalau service meminta kita menunggu (Retry-After), hormati permintaan itu.
+      if (error.retryAfterMs !== undefined) delay = Math.max(delay, error.retryAfterMs)
+      // Sisa anggaran tidak cukup untuk menunggu lalu mencoba lagi: berhenti sekarang.
+      if (delay >= deadline - now()) throw error
+      onRetry({ attempt: attempt + 1, delayMs: delay, error })
+      await wait(delay)
     }
   }
 }
 
-function createCircuitBreaker(serviceName) {
-  let state = 'CLOSED'
-  const breaker = new CircuitBreaker(
-    (url, options) => fetchJson(url, options, serviceName),
-    {
-      timeout: CIRCUIT_TIMEOUT_MS,
-      errorThresholdPercentage: CIRCUIT_ERROR_THRESHOLD,
-      volumeThreshold: CIRCUIT_VOLUME_THRESHOLD,
-      resetTimeout: CIRCUIT_RESET_TIMEOUT_MS,
-      errorFilter: (error) => error.retryable === false,
-    },
-  )
+// Circuit breaker dengan tiga keadaan: closed, open, half-open.
+//   closed    : request lewat. Kegagalan berturut-turut dihitung.
+//   open      : request ditolak langsung, tanpa menyentuh service.
+//   half-open : setelah resetMs, satu request percobaan boleh lewat.
+export function createBreaker({
+  name,
+  failureThreshold = 5,
+  resetMs = 10_000,
+  isFailure = () => true,
+  now = Date.now,
+  onStateChange = () => {},
+}) {
+  let state = 'closed'
+  let failures = 0
+  let openedAt = 0
+  let probing = false // true selama request percobaan di half-open masih berjalan
 
-  breaker.on('open', () => {
-    console.error(`[resilience] Circuit ${serviceName}: ${state} -> OPEN`)
-    state = 'OPEN'
-  })
-  breaker.on('halfOpen', () => {
-    console.warn(`[resilience] Circuit ${serviceName}: ${state} -> HALF-OPEN`)
-    state = 'HALF-OPEN'
-  })
-  breaker.on('close', () => {
-    console.info(`[resilience] Circuit ${serviceName}: ${state} -> CLOSED`)
-    state = 'CLOSED'
-  })
-  breaker.on('timeout', () => {
-    console.error(`[resilience] Circuit ${serviceName}: batas waktu circuit terlampaui`)
-  })
+  const retryAfterMs = () => Math.max(0, openedAt + resetMs - now())
 
-  return breaker
+  // Semua perpindahan keadaan lewat satu pintu supaya setiap perpindahan bisa dilaporkan.
+  function setState(next) {
+    if (next === state) return
+    const from = state
+    state = next
+    onStateChange({ name, from, to: next })
+  }
+
+  function open() {
+    openedAt = now()
+    probing = false
+    setState('open')
+  }
+
+  // Meminta izin sebelum memanggil service. false berarti ditolak.
+  function tryAcquire() {
+    if (state === 'open') {
+      if (retryAfterMs() > 0) return false
+      setState('half-open')
+      probing = false
+    }
+    if (state === 'half-open') {
+      if (probing) return false // percobaan lain masih berjalan
+      probing = true
+    }
+    return true
+  }
+
+  function recordSuccess() {
+    // Jawaban terlambat dari request lama tidak boleh menutup breaker yang sedang terbuka.
+    if (state === 'open') return
+    failures = 0
+    probing = false
+    setState('closed')
+  }
+
+  function recordFailure() {
+    if (state === 'half-open') return open()
+    if (state === 'closed' && ++failures >= failureThreshold) open()
+  }
+
+  // Request percobaan dibatalkan sebelum ada hasil: kembalikan jatah percobaannya.
+  function release() {
+    if (state === 'half-open') probing = false
+  }
+
+  async function execute(task) {
+    if (!tryAcquire()) throw new CircuitOpenError(name, retryAfterMs())
+    try {
+      const result = await task()
+      recordSuccess()
+      return result
+    } catch (error) {
+      // Error yang bukan salah service (misalnya 404) berarti service-nya sehat.
+      if (isFailure(error)) recordFailure()
+      else recordSuccess()
+      throw error
+    }
+  }
+
+  const snapshot = () => ({ name, state, failures, retryAfterMs: state === 'open' ? retryAfterMs() : 0 })
+  return { name, tryAcquire, recordSuccess, recordFailure, release, execute, snapshot }
 }
-
-export const productCircuit = createCircuitBreaker('Product Service')
-export const reviewCircuit = createCircuitBreaker('Review Service')

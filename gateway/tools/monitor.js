@@ -5,6 +5,12 @@
 // node --env-file=.env tools/monitor.js (terus berjalan, tiap 3 detik)
 // node --env-file=.env tools/monitor.js --interval 5000
 // node --env-file=.env tools/monitor.js --once (sekali saja, kode keluar 1 kalau ada peringatan)
+//
+// Angka request, 5xx, dan p95 yang dicetak adalah untuk rentang sejak pembacaan sebelumnya,
+// bukan sejak gateway dinyalakan.
+//
+// Memakai akun admin untuk membaca /health/circuits dan /health/stats.
+// Ubah lewat MONITOR_USER dan MONITOR_PASSWORD. Alamat gateway lewat GATEWAY_URL.
 
 import { parseArgs } from 'node:util'
 import { pathToFileURL } from 'node:url'
@@ -20,7 +26,11 @@ export const limits = {
 const EMPTY = { requests: 0, serverErrors: 0, perSecond: null, errorRate: 0, p95Ms: null }
 const toBuckets = (list) => list.map(({ le, count }) => ({ le: le === '+Inf' ? Infinity : le, count }))
 
+// Apa yang terjadi di antara dua pembacaan. Counter hanya bertambah, jadi selisihnya
+// adalah jumlah kejadian di rentang itu. Tanpa pembacaan sebelumnya, yang dipakai
+// adalah angka sejak gateway dinyalakan.
 export function windowOf(previous, current, seconds) {
+  // Jumlahnya mengecil berarti gateway dinyalakan ulang: mulai hitungan dari awal.
   const base = previous && previous.requests.total <= current.requests.total ? previous : null
   const requests = current.requests.total - (base?.requests.total ?? 0)
   const serverErrors = current.requests.serverErrors - (base?.requests.serverErrors ?? 0)
@@ -38,6 +48,7 @@ export function windowOf(previous, current, seconds) {
   }
 }
 
+// Daftar peringatan dari satu pembacaan.
 export function evaluate(reading) {
   const warnings = []
   if (!reading.gateway.up) return ['gateway tidak bisa dihubungi atau menolak akun pemantau']
@@ -60,17 +71,18 @@ export function evaluate(reading) {
 const clock = (date) => date.toTimeString().slice(0, 8)
 const duration = (seconds) => (seconds < 60 ? `${seconds} d` : `${Math.floor(seconds / 60)} m ${seconds % 60} d`)
 
+// Tampilan satu pembacaan sebagai teks.
 export function format(reading) {
   const lines = []
   const { gateway, window } = reading
   if (!gateway.up) {
-    lines.push(`${clock(reading.time)} gateway: TIDAK BISA DIHUBUNGI`)
+    lines.push(`${clock(reading.time)}  gateway: TIDAK BISA DIHUBUNGI`)
   } else {
-    const rate = window.perSecond !== null ? ` (${window.perSecond.toFixed(1)}/detik)` : ''
+    const rate = window.perSecond === null ? '' : ` (${window.perSecond.toFixed(1)}/detik)`
     lines.push(
-      `${clock(reading.time)} gateway: up | request ${window.requests}${rate} | ` +
-        `5xx ${(window.errorRate * 100).toFixed(1)}% | p95 ${window.p95Ms ?? '-'} ms | ` +
-        `diproses ${gateway.stats.inflight} | jalan ${duration(gateway.stats.uptimeSeconds)}`,
+      `${clock(reading.time)}  gateway: up | request ${window.requests}${rate}` +
+        ` | 5xx ${(window.errorRate * 100).toFixed(1)}% | p95 ${window.p95Ms ?? '-'} ms` +
+        ` | diproses ${gateway.stats.inflight} | jalan ${duration(gateway.stats.uptimeSeconds)}`,
     )
   }
 
@@ -87,10 +99,11 @@ export function format(reading) {
 
   const warnings = evaluate(reading)
   lines.push('')
-  lines.push(...(warnings.length ? ['PERINGATAN', ...warnings.map((text) => `  - ${text}`)] : ['Tidak ada peringatan.']))
+  lines.push(...(warnings.length ? ['PERINGATAN', ...warnings.map((text) => `- ${text}`)] : ['Tidak ada peringatan.']))
   return lines.join('\n')
 }
 
+// Membaca semua yang dibutuhkan. Satu sumber yang gagal tidak menghentikan yang lain.
 export async function collect({ gatewayUrl, services, getJson, previous, seconds }) {
   const gateway = { up: false, stats: null, circuits: [] }
   try {
@@ -123,6 +136,7 @@ async function main() {
   const gatewayUrl = process.env.GATEWAY_URL ?? `http://localhost:${config.port}`
   const services = Object.values(config.services)
 
+  // Token admin diambil saat dibutuhkan, dan diambil lagi kalau sudah kedaluwarsa (401).
   let token = null
   async function login() {
     const response = await fetch(`${gatewayUrl}/auth/login`, {
@@ -160,6 +174,8 @@ async function main() {
   const read = (previous) =>
     collect({ gatewayUrl, services, getJson, previous, seconds: previous ? (Date.now() - previous.time) / 1000 : 0 })
 
+  // --once tetap mengambil dua pembacaan. Pembacaan pertama hanya sebagai pembanding,
+  // supaya yang dicetak adalah keadaan beberapa detik terakhir, bukan sejak gateway dinyalakan.
   let previous = values.once ? await read(null) : null
   if (values.once) await pause()
   for (;;) {

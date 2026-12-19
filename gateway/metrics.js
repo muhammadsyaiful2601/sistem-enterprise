@@ -13,7 +13,7 @@ const formatLabels = (labels) => {
 
 // Kunci satu deret (series): label diurutkan supaya urutan penulisannya tidak berpengaruh.
 const keyOf = (labels) =>
-  JSON.stringify(Object.entries(labels).sort(([a], [b]) => (a > b ? 1 : -1)))
+  JSON.stringify(Object.entries(labels).sort(([a], [b]) => (a < b ? -1 : 1)))
 
 export function createRegistry() {
   const families = []
@@ -183,7 +183,7 @@ export function quantile(q, buckets) {
   const rank = q * total
   const index = buckets.findIndex((bucket) => bucket.count >= rank)
   const upper = buckets[index].le
-  if (upper === Infinity) return buckets.at(-2)?.le ?? null
+  if (upper === Infinity) return buckets.at(-2)?.le ?? null // di atas bucket terakhir: hanya tahu "lebih dari ini"
   const lower = index === 0 ? 0 : buckets[index - 1].le
   const below = index === 0 ? 0 : buckets[index - 1].count
   const inside = buckets[index].count - below
@@ -234,6 +234,7 @@ export function stats() {
     latency: {
       p50Ms: toMs(quantile(0.5, buckets)),
       p95Ms: toMs(quantile(0.95, buckets)),
+      // Bucket kumulatif ikut dikirim supaya pemantau bisa menghitung sendiri untuk rentang waktu tertentu.
       buckets: buckets.map(({ le, count }) => ({ le: le === Infinity ? '+Inf' : le, count })),
     },
     routes,
